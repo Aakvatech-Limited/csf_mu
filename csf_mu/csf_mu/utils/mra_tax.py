@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import cint
 
-from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
+from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 
 
 def get_mra_tax_map(item_tax_template: str) -> dict:
