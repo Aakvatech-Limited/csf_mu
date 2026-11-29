@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
+from frappe import _
 from frappe.utils import get_datetime, get_site_path, now_datetime
 from frappe.utils.password import set_encrypted_password
 
@@ -104,9 +105,7 @@ def get_token_and_mra_key(company, settings_detail=None):
 	settings_detail = settings_detail or get_company_mra_settings(company)
 
 	if not settings_detail.public_key_certificate:
-		frappe.throw(
-			f"Public Key Certificate is required in EBS Setting for company {company}."
-		)
+		frappe.throw(_("Public Key Certificate is required in EBS Setting for company {0}.").format(company))
 
 	now = now_datetime()
 	cached_token = settings_detail.token
