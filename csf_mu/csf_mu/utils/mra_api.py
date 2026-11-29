@@ -12,10 +12,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 from frappe.utils import get_datetime, get_site_path, now_datetime
 
-from csf_mu.csf_mu.utils.mra_settings import (
-	get_company_mra_settings,
-	get_mra_settings,
-)
+from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
 
 MRA_DATETIME_FORMAT = "%Y%m%d %H:%M:%S"
 TOKEN_REFRESH_BUFFER = timedelta(minutes=10)
@@ -102,8 +99,7 @@ def _parse_mra_datetime(value):
 		return None
 
 
-def get_token_and_mra_key(company, settings=None, settings_detail=None):
-	settings = settings or get_mra_settings()
+def get_token_and_mra_key(company, settings_detail=None):
 	settings_detail = settings_detail or get_company_mra_settings(company)
 
 	if not settings_detail.public_key_certificate:
@@ -150,7 +146,7 @@ def get_token_and_mra_key(company, settings=None, settings_detail=None):
 	}
 
 	resp = requests.post(
-		settings.auth_url,
+		settings_detail.auth_url,
 		headers=_auth_headers(settings_detail),
 		json=auth_request,
 		timeout=DEFAULT_TIMEOUT,
@@ -218,12 +214,9 @@ def encrypt_invoice(payload_json, mra_key):
 	return base64.b64encode(encrypted).decode()
 
 
-def transmit_invoice(payload_json, signed_hash, company, settings=None, settings_detail=None):
-	settings = settings or get_mra_settings()
+def transmit_invoice(payload_json, signed_hash, company, settings_detail=None):
 	settings_detail = settings_detail or get_company_mra_settings(company)
-	token, mra_key = get_token_and_mra_key(
-		company=company, settings=settings, settings_detail=settings_detail
-	)
+	token, mra_key = get_token_and_mra_key(company=company, settings_detail=settings_detail)
 
 	request_id = now_datetime().strftime("%Y%m%d%H%M%S")
 	request_datetime = _format_mra_datetime(now_datetime())
@@ -238,7 +231,7 @@ def transmit_invoice(payload_json, signed_hash, company, settings=None, settings
 	}
 
 	resp = requests.post(
-		settings.transmit_url,
+		settings_detail.transmit_url,
 		headers=_transmit_headers(settings_detail, token),
 		json=request_payload,
 		timeout=DEFAULT_TIMEOUT,
