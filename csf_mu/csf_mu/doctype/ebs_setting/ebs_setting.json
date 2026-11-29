@@ -1,35 +1,35 @@
 {
  "actions": [],
- "allow_rename": 0,
  "autoname": "field:company",
- "creation": "2026-11-27 00:00:00.000000",
+ "creation": "2026-11-27 00:00:00",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "company",
-  "environment_section",
   "auth_url",
-  "column_break_environment",
+  "column_break_nldl",
   "transmit_url",
+  "column_break_futi",
+  "disabled",
+  "sandbox",
+  "enable_invoice_signature",
   "credentials_section",
   "username",
   "password",
   "column_break_credentials",
   "ebs_mra_id",
   "area_code",
-  "keys_section",
+  "column_break_ksrm",
   "public_key_certificate",
-  "column_break_keys",
-  "enable_invoice_signature",
   "private_key_file",
   "runtime_section",
-  "token",
   "token_expiry",
   "mra_encryption_key",
-  "mra_invoice_counter",
+  "token",
   "column_break_runtime",
+  "mra_invoice_counter",
   "max_invoices_per_request",
-  "invoice_types_section",
+  "column_break_ygzu",
   "enable_prf_trn",
   "auto_send_to_mra_on_submit"
  ],
@@ -38,15 +38,25 @@
    "fieldname": "company",
    "fieldtype": "Link",
    "in_list_view": 1,
+   "in_standard_filter": 1,
    "label": "Company",
    "options": "Company",
    "reqd": 1,
    "unique": 1
   },
   {
-   "fieldname": "environment_section",
-   "fieldtype": "Section Break",
-   "label": "MRA Environment"
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Disabled"
+  },
+  {
+   "default": "0",
+   "fieldname": "sandbox",
+   "fieldtype": "Check",
+   "label": "Sandbox"
   },
   {
    "default": "https://vfisc.mra.mu/einvoice-token-service/token-api/generate-token",
@@ -54,10 +64,6 @@
    "fieldtype": "Data",
    "label": "Auth URL",
    "reqd": 1
-  },
-  {
-   "fieldname": "column_break_environment",
-   "fieldtype": "Column Break"
   },
   {
    "default": "https://vfisc.mra.mu/realtime/invoice/transmit",
@@ -101,19 +107,10 @@
    "reqd": 1
   },
   {
-   "fieldname": "keys_section",
-   "fieldtype": "Section Break",
-   "label": "Keys"
-  },
-  {
    "fieldname": "public_key_certificate",
    "fieldtype": "Attach",
    "label": "Public Key Certificate",
    "reqd": 1
-  },
-  {
-   "fieldname": "column_break_keys",
-   "fieldtype": "Column Break"
   },
   {
    "default": "0",
@@ -171,11 +168,6 @@
    "reqd": 1
   },
   {
-   "fieldname": "invoice_types_section",
-   "fieldtype": "Section Break",
-   "label": "Invoice Types"
-  },
-  {
    "default": "0",
    "fieldname": "enable_prf_trn",
    "fieldtype": "Check",
@@ -186,15 +178,33 @@
    "fieldname": "auto_send_to_mra_on_submit",
    "fieldtype": "Check",
    "label": "Auto Send to MRA on Submit"
+  },
+  {
+   "fieldname": "column_break_nldl",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_futi",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_ksrm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_ygzu",
+   "fieldtype": "Column Break"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-29 13:00:00.000000",
+ "modified": "2026-11-29 17:45:51.564281",
  "modified_by": "Administrator",
  "module": "CSF MU",
  "name": "EBS Setting",
+ "naming_rule": "By fieldname",
  "owner": "Administrator",
  "permissions": [
   {
