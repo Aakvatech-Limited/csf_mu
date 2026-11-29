@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 from frappe.utils import get_datetime, get_site_path, now_datetime
 
-from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
+from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 
 MRA_DATETIME_FORMAT = "%Y%m%d %H:%M:%S"
 TOKEN_REFRESH_BUFFER = timedelta(minutes=10)
