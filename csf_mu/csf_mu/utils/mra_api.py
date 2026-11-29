@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
 from frappe.utils import get_datetime, get_site_path, now_datetime
+from frappe.utils.password import set_encrypted_password
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 
@@ -178,12 +179,9 @@ def get_token_and_mra_key(company, settings_detail=None):
 		mra_key = base64.b64decode(decrypted)
 	except Exception:
 		mra_key = decrypted
-	try:
-		settings_detail.set_password(
-			"mra_encryption_key", base64.b64encode(mra_key).decode()
-		)
-	except Exception:
-		pass
+	set_encrypted_password(
+		"EBS Setting", settings_detail.name, base64.b64encode(mra_key).decode(), "mra_encryption_key"
+	)
 
 	return data.get("token"), mra_key
 
