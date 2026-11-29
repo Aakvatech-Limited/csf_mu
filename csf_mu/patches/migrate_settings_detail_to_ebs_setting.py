@@ -1,0 +1,48 @@
+import frappe
+from frappe.utils.password import get_decrypted_password
+
+LEGACY_DOCTYPE = "CSF MU Settings Detail"
+VALUE_FIELDS = (
+	"username",
+	"ebs_mra_id",
+	"area_code",
+	"public_key_certificate",
+	"enable_invoice_signature",
+	"private_key_file",
+	"token",
+	"token_expiry",
+	"mra_invoice_counter",
+	"max_invoices_per_request",
+	"enable_prf_trn",
+	"auto_send_to_mra_on_submit",
+)
+
+
+def execute():
+	"""Copy each legacy CSF MU Settings Detail row into a per-company EBS Setting."""
+	if not frappe.db.table_exists(LEGACY_DOCTYPE):
+		return
+
+	legacy = frappe.qb.DocType(LEGACY_DOCTYPE)
+	rows = (
+		frappe.qb.from_(legacy)
+		.select(legacy.name, legacy.company, *(legacy[field] for field in VALUE_FIELDS))
+		.where(legacy.company.isnotnull() & (legacy.company != ""))
+		.orderby(legacy.idx)
+		.run(as_dict=True)
+	)
+
+	for row in rows:
+		if not frappe.db.exists("EBS Setting", row.company):
+			create_ebs_setting(row)
+
+
+def create_ebs_setting(row):
+	doc = frappe.new_doc("EBS Setting")
+	doc.company = row.company
+	doc.update({field: row[field] for field in VALUE_FIELDS})
+	doc.password = get_decrypted_password(LEGACY_DOCTYPE, row.name, "password")
+	doc.mra_encryption_key = get_decrypted_password(
+		LEGACY_DOCTYPE, row.name, "mra_encryption_key", raise_exception=False
+	)
+	doc.insert(ignore_permissions=True)
