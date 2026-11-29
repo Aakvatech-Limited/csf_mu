@@ -1,12 +1,15 @@
+import base64
 import os
+from datetime import timedelta
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import now_datetime
 from frappe.utils.password import set_encrypted_password
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
-from csf_mu.csf_mu.utils.mra_api import transmit_invoice
+from csf_mu.csf_mu.utils.mra_api import _aes_ecb_encrypt, get_token_and_mra_key, transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import _reserve_invoice_counter
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import LEGACY_DOCTYPE
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import execute as migrate_legacy_settings
@@ -166,6 +169,36 @@ class TestEBSSetting(FrappeTestCase):
 			post.return_value.json.return_value = {}
 			transmit_invoice("[]", "", TEST_COMPANY)
 		self.assertEqual(post.call_args.args[0], "https://company/transmit")
+
+	def test_token_and_encryption_key_are_cached(self):
+		aes_key, mra_key = b"a" * 32, b"m" * 32
+		expiry = (now_datetime() + timedelta(hours=2)).strftime("%Y%m%d %H:%M:%S")
+		encrypted_key = base64.b64encode(_aes_ecb_encrypt(aes_key, base64.b64encode(mra_key))).decode()
+		with (
+			patch("csf_mu.csf_mu.utils.mra_api._resolve_file_path", return_value=__file__),
+			patch("csf_mu.csf_mu.utils.mra_api._load_public_key") as load_public_key,
+			patch(
+				"csf_mu.csf_mu.utils.mra_api.os.urandom",
+				side_effect=lambda size, real_urandom=os.urandom: (
+					aes_key if size == 32 else real_urandom(size)
+				),
+			),
+			patch("csf_mu.csf_mu.utils.mra_api.requests.post") as post,
+		):
+			load_public_key.return_value.encrypt.return_value = b"encrypted-login"
+			post.return_value.status_code = 200
+			post.return_value.json.return_value = {
+				"status": "SUCCESS",
+				"token": "test-token",
+				"expiryDate": expiry,
+				"key": encrypted_key,
+			}
+			first = get_token_and_mra_key(TEST_COMPANY)
+			second = get_token_and_mra_key(TEST_COMPANY)
+
+		self.assertEqual(first, ("test-token", mra_key))
+		self.assertEqual(second, ("test-token", mra_key))
+		self.assertEqual(post.call_count, 1)
 
 	def test_disabled_setting_is_treated_as_not_configured(self):
 		self.setting.disabled = 1
