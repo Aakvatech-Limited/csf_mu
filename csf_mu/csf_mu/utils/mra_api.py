@@ -17,7 +17,6 @@ from csf_mu.csf_mu.utils.mra_settings import (
 	get_mra_settings,
 )
 
-
 MRA_DATETIME_FORMAT = "%Y%m%d %H:%M:%S"
 TOKEN_REFRESH_BUFFER = timedelta(minutes=10)
 DEFAULT_TIMEOUT = 60
