@@ -7,6 +7,7 @@ from frappe.utils.password import set_encrypted_password
 
 from csf_mu.csf_mu.utils.mra_api import transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import _reserve_invoice_counter
+from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import LEGACY_DOCTYPE
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import execute as migrate_legacy_settings
 from csf_mu.patches.move_ebs_key_files_to_private import execute as move_key_files_to_private
@@ -165,6 +166,16 @@ class TestEBSSetting(FrappeTestCase):
 			post.return_value.json.return_value = {}
 			transmit_invoice("[]", "", TEST_COMPANY)
 		self.assertEqual(post.call_args.args[0], "https://company/transmit")
+
+	def test_disabled_setting_is_treated_as_not_configured(self):
+		self.setting.disabled = 1
+		self.setting.save()
+		self.assertIsNone(get_company_mra_settings(TEST_COMPANY, throw=False))
+		self.assertRaisesRegex(frappe.ValidationError, "disabled", get_company_mra_settings, TEST_COMPANY)
+
+		self.setting.disabled = 0
+		self.setting.save()
+		self.assertEqual(get_company_mra_settings(TEST_COMPANY).name, TEST_COMPANY)
 
 	def test_invoice_path_increments_counter(self):
 		self.assertEqual(_reserve_invoice_counter(TEST_COMPANY), 11)
