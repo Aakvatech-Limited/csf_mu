@@ -1,12 +1,6 @@
 import frappe
 from frappe import _
 
-SETTINGS_DOCTYPE = "CSF MU Settings"
-
-
-def get_mra_settings():
-	return frappe.get_single(SETTINGS_DOCTYPE)
-
 
 def get_company_mra_settings(company, throw=True, for_update=False):
 	if not company:
