@@ -3,9 +3,8 @@ import hashlib
 import frappe
 from frappe.utils import cint, get_datetime
 
-from csf_mu.csf_mu.utils.mra_tax import get_mra_tax_map
 from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
-
+from csf_mu.csf_mu.utils.mra_tax import get_mra_tax_map
 
 MRA_DATETIME_FORMAT = "%Y%m%d %H:%M:%S"
 
