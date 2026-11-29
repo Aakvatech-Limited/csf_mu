@@ -4,9 +4,9 @@ from uuid import uuid4
 import frappe
 from frappe.utils import cint
 
+from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import build_mra_invoice_payload
-from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
 
 
 def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
