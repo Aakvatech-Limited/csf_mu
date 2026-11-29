@@ -5,43 +5,21 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "environment_section",
-  "auth_url",
-  "column_break_env",
-  "transmit_url"
+  "disabled"
  ],
  "fields": [
   {
-   "fieldname": "environment_section",
-   "fieldtype": "Section Break",
-   "label": "Environment"
-  },
-  {
-   "fieldname": "column_break_env",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "https://vfisc.mra.mu/einvoice-token-service/token-api/generate-token",
-   "fieldname": "auth_url",
-   "fieldtype": "Data",
-   "in_list_view": 1,
-   "label": "Auth URL",
-   "reqd": 1
-  },
-  {
-   "default": "https://vfisc.mra.mu/realtime/invoice/transmit",
-   "fieldname": "transmit_url",
-   "fieldtype": "Data",
-   "in_list_view": 1,
-   "label": "Transmit URL",
-   "reqd": 1
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-29 12:00:00.000000",
+ "modified": "2026-11-29 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "CSF MU",
  "name": "CSF MU Settings",
