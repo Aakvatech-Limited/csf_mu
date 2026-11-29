@@ -29,7 +29,7 @@ def get_mra_tax_map(item_tax_template: str) -> dict:
 def validate_sales_invoice_items_for_mra(doc, method=None):
 	"""Validate Item Tax Template presence and MRA mapping for each Sales Invoice item.
 
-	Validation is only enforced when CSF MU Settings is configured.
+	Validation is only enforced when the company's EBS Setting is configured.
 	"""
 	settings_detail = get_company_mra_settings(doc.company, throw=False)
 	if not settings_detail or not settings_detail.public_key_certificate:
@@ -43,7 +43,7 @@ def validate_sales_invoice_items_for_mra(doc, method=None):
 	elif not doc.get("mra_invoice_type_desc"):
 		doc.mra_invoice_type_desc = "STD"
 	elif not allow_prf_trn and doc.mra_invoice_type_desc in ("PRF", "TRN"):
-		frappe.throw("PRF/TRN invoices are disabled in CSF MU Settings.")
+		frappe.throw("PRF/TRN invoices are disabled in EBS Setting.")
 
 	if doc.mra_invoice_type_desc in ("CRN", "DRN"):
 		if not doc.get("return_against"):
