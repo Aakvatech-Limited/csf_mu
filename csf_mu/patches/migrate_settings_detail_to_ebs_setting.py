@@ -45,4 +45,6 @@ def create_ebs_setting(row):
 	doc.mra_encryption_key = get_decrypted_password(
 		LEGACY_DOCTYPE, row.name, "mra_encryption_key", raise_exception=False
 	)
+	# Legacy public key files fail validation; move_ebs_key_files_to_private fixes them next.
+	doc.flags.ignore_validate = True
 	doc.insert(ignore_permissions=True)
