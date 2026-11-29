@@ -1,4 +1,5 @@
 import frappe
+from frappe import _
 from frappe.utils import cint
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
@@ -43,7 +44,7 @@ def validate_sales_invoice_items_for_mra(doc, method=None):
 	elif not doc.get("mra_invoice_type_desc"):
 		doc.mra_invoice_type_desc = "STD"
 	elif not allow_prf_trn and doc.mra_invoice_type_desc in ("PRF", "TRN"):
-		frappe.throw("PRF/TRN invoices are disabled in EBS Setting.")
+		frappe.throw(_("PRF/TRN invoices are disabled in EBS Setting."))
 
 	if doc.mra_invoice_type_desc in ("CRN", "DRN"):
 		if not doc.get("return_against"):
