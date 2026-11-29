@@ -127,6 +127,7 @@ def resend_invoice_to_mra(sales_invoice):
 	status = (doc.get("mra_status") or "").upper()
 	if status not in ("ERROR", "ERRORS"):
 		frappe.throw("Re-send is allowed only for invoices with status ERROR or ERRORS.")
+	get_company_mra_settings(doc.company)
 	_send_invoice_to_mra(doc, allow_existing_log=True)
 	return {"status": doc.get("mra_status")}
 
