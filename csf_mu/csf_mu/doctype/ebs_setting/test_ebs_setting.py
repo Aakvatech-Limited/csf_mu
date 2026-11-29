@@ -1,9 +1,14 @@
 import os
+from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils.password import set_encrypted_password
 
+from csf_mu.csf_mu.utils.mra_api import transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import _reserve_invoice_counter
+from csf_mu.patches.migrate_settings_detail_to_ebs_setting import LEGACY_DOCTYPE
+from csf_mu.patches.migrate_settings_detail_to_ebs_setting import execute as migrate_legacy_settings
 from csf_mu.patches.move_ebs_key_files_to_private import execute as move_key_files_to_private
 
 TEST_COMPANY = "_Test EBS Setting Company"
@@ -82,6 +87,84 @@ class TestEBSSetting(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("EBS Setting", TEST_COMPANY, "private_key_file"), private_url)
 		self.assertTrue(os.path.exists(frappe.get_site_path("private", "files", file_doc.file_name)))
 		self.assertFalse(os.path.exists(frappe.get_site_path("public", "files", file_doc.file_name)))
+
+	def test_new_setting_has_default_mra_urls(self):
+		new_setting = frappe.new_doc("EBS Setting")
+		self.assertEqual(
+			new_setting.auth_url, "https://vfisc.mra.mu/einvoice-token-service/token-api/generate-token"
+		)
+		self.assertEqual(new_setting.transmit_url, "https://vfisc.mra.mu/realtime/invoice/transmit")
+		self.assertEqual(self.setting.auth_url, new_setting.auth_url)
+
+	def test_migration_patch_copies_legacy_row_and_urls(self):
+		if not frappe.db.table_exists(LEGACY_DOCTYPE):
+			self.skipTest("No legacy CSF MU Settings Detail table on this site")
+
+		legacy_company = frappe.db.get_value(
+			"Company", {"name": ("not in", frappe.get_all("EBS Setting", pluck="name"))}
+		)
+		if not legacy_company:
+			self.skipTest("Every Company already has an EBS Setting")
+		legacy = frappe.qb.DocType(LEGACY_DOCTYPE)
+		frappe.qb.into(legacy).columns(
+			legacy.name,
+			legacy.parent,
+			legacy.parenttype,
+			legacy.parentfield,
+			legacy.company,
+			legacy.username,
+			legacy.ebs_mra_id,
+			legacy.area_code,
+			legacy.public_key_certificate,
+			legacy.max_invoices_per_request,
+			legacy.mra_invoice_counter,
+		).insert(
+			"_test_legacy_row",
+			"CSF MU Settings",
+			"CSF MU Settings",
+			"settings_details",
+			legacy_company,
+			"legacy-user",
+			"LEGACY-EBS",
+			"200",
+			"/private/files/legacy.crt",
+			250,
+			42,
+		).run()
+		set_encrypted_password(LEGACY_DOCTYPE, "_test_legacy_row", "legacy-pass", "password")
+		singles = frappe.qb.DocType("Singles")
+		frappe.qb.into(singles).insert("CSF MU Settings", "auth_url", "https://legacy/auth").run()
+		frappe.qb.into(singles).insert("CSF MU Settings", "transmit_url", "https://legacy/transmit").run()
+
+		migrate_legacy_settings()
+
+		setting = frappe.get_doc("EBS Setting", legacy_company)
+		self.assertEqual(
+			(setting.username, setting.ebs_mra_id, setting.area_code), ("legacy-user", "LEGACY-EBS", "200")
+		)
+		self.assertEqual((setting.max_invoices_per_request, setting.mra_invoice_counter), (250, 42))
+		self.assertEqual(setting.get_password("password"), "legacy-pass")
+		self.assertEqual(
+			(setting.auth_url, setting.transmit_url), ("https://legacy/auth", "https://legacy/transmit")
+		)
+		self.assertFalse(
+			frappe.db.exists(
+				"Singles", {"doctype": "CSF MU Settings", "field": ("in", ["auth_url", "transmit_url"])}
+			)
+		)
+
+	def test_transmit_uses_company_urls(self):
+		self.setting.db_set({"auth_url": "https://company/auth", "transmit_url": "https://company/transmit"})
+		with (
+			patch(
+				"csf_mu.csf_mu.utils.mra_api.get_token_and_mra_key", return_value=("token", os.urandom(32))
+			),
+			patch("csf_mu.csf_mu.utils.mra_api.requests.post") as post,
+		):
+			post.return_value.status_code = 200
+			post.return_value.json.return_value = {}
+			transmit_invoice("[]", "", TEST_COMPANY)
+		self.assertEqual(post.call_args.args[0], "https://company/transmit")
 
 	def test_invoice_path_increments_counter(self):
 		self.assertEqual(_reserve_invoice_counter(TEST_COMPANY), 11)
