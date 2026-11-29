@@ -6,10 +6,7 @@ from frappe.utils import cint
 
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import build_mra_invoice_payload
-from csf_mu.csf_mu.utils.mra_settings import (
-	get_company_mra_settings,
-	get_mra_settings,
-)
+from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
 
 
 def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
@@ -44,7 +41,6 @@ def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
 
 
 def _send_invoice_to_mra(doc, allow_existing_log=False):
-	settings = get_mra_settings()
 	settings_detail = get_company_mra_settings(doc.company, throw=False)
 	if not settings_detail or not settings_detail.public_key_certificate:
 		log = _reset_or_create_log(doc, "[]", allow_existing_log=allow_existing_log)
@@ -71,7 +67,6 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 			payload_json,
 			signed_hash,
 			company=doc.company,
-			settings=settings,
 			settings_detail=settings_detail,
 		)
 	except Exception as exc:
@@ -213,7 +208,6 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 		return
 
 	company = company or docs[0].company
-	settings = get_mra_settings()
 	settings_detail = get_company_mra_settings(company, throw=False)
 	if not settings_detail or not settings_detail.public_key_certificate:
 		for doc in docs:
@@ -254,7 +248,6 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 			payload_json,
 			signed_hash,
 			company=company,
-			settings=settings,
 			settings_detail=settings_detail,
 		)
 	except Exception as exc:
