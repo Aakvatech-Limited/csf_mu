@@ -5,9 +5,9 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils.password import set_encrypted_password
 
+from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 from csf_mu.csf_mu.utils.mra_api import transmit_invoice
 from csf_mu.csf_mu.utils.mra_payload import _reserve_invoice_counter
-from csf_mu.csf_mu.utils.mra_settings import get_company_mra_settings
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import LEGACY_DOCTYPE
 from csf_mu.patches.migrate_settings_detail_to_ebs_setting import execute as migrate_legacy_settings
 from csf_mu.patches.move_ebs_key_files_to_private import execute as move_key_files_to_private
