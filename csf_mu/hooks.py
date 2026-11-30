@@ -14,6 +14,7 @@ required_apps = ["erpnext"]
 add_to_apps_screen = [
     {
         "name": "csf_mu",
+        "logo": "/assets/csf_mu/images/csf-mu-desk.svg",
         "title": "CSF MU",
         "route": "/app/mra-integration",
     }
