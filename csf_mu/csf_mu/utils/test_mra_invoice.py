@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, get_datetime, now_datetime
 from frappe.utils.password import set_encrypted_password
 
 from csf_mu.csf_mu.report.mra_integration_monitor.mra_integration_monitor import get_report_summary
@@ -347,3 +347,44 @@ class TestIntegrity(MRAInvoiceTestCase):
 			"Integrity check failed", frappe.db.get_value("MRA Einvoice Log", broken, "integrity_details")
 		)
 		self.assertEqual(frappe.db.get_value("MRA Einvoice Log", healthy, "integrity_status"), "Verified")
+
+
+class TestIssueDate(MRAInvoiceTestCase):
+	"""MRA gets the server submit time as the issue date, never the user-editable posting date."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value("EBS Setting", {"company": self.company}, "auto_send_to_mra_on_submit", 0)
+
+	def submit(self, name, posting_date):
+		doc = self.insert_invoice(name, posting_date=posting_date)
+		create_invoice_log(doc)
+		return frappe.get_doc("Sales Invoice", name)
+
+	def test_submit_records_issue_time(self):
+		before = now_datetime().replace(microsecond=0)
+		doc = self.submit("MRA-HASH-1", "2026-11-01")
+		self.assertGreaterEqual(get_datetime(doc.mra_issued_on), before)
+
+	def test_back_dated_invoice_reaches_mra_with_submit_time(self):
+		doc = self.submit("MRA-HASH-1", "2020-01-01")
+		issued = build_mra_invoice_payload(doc)[0]["dateTimeInvoiceIssued"]
+		self.assertEqual(issued, get_datetime(doc.mra_issued_on).strftime("%Y%m%d %H:%M:%S"))
+		self.assertFalse(issued.startswith("2020"))
+
+	def test_previous_note_hash_uses_issue_time(self):
+		doc = self.submit("MRA-HASH-1", "2020-01-01")
+		expected = _compute_previous_note_hash(doc, "STD")
+		doc.db_set("mra_issued_on", add_to_date(doc.mra_issued_on, hours=1))
+		self.assertNotEqual(
+			_compute_previous_note_hash(frappe.get_doc("Sales Invoice", doc.name), "STD"), expected
+		)
+
+	def test_invoice_submitted_before_the_field_uses_posting_date(self):
+		doc = self.insert_invoice("MRA-HASH-1", posting_date="2026-10-05")
+		self.assertEqual(build_mra_invoice_payload(doc)[0]["dateTimeInvoiceIssued"], "20261005 10:00:00")
+
+	def test_disabled_ebs_setting_still_records_issue_time(self):
+		frappe.db.set_value("EBS Setting", {"company": self.company}, "disabled", 1)
+		doc = self.submit("MRA-HASH-1", "2020-01-01")
+		self.assertTrue(doc.mra_issued_on)
