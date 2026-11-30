@@ -48,9 +48,7 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 		if not log:
 			return
 		log.status = "ERRORS"
-		log.error_summary = (
-			f"EBS Setting with Public Key Certificate is required for company {doc.company}."
-		)
+		log.error_summary = f"EBS Setting with Public Key Certificate is required for company {doc.company}."
 		log.save(ignore_permissions=True)
 		doc.db_set("mra_status", "ERRORS", update_modified=False)
 		return
@@ -184,14 +182,7 @@ def batch_transmit_invoices(sales_invoices):
 		frappe.throw("Batch transmit currently supports one company per request.")
 
 	company = eligible_docs[0].company
-	settings_detail = get_company_mra_settings(company)
-	max_per_request = settings_detail.max_invoices_per_request or 500
-	if len(eligible_docs) > max_per_request:
-		frappe.throw(f"Maximum invoices per request is {max_per_request}.")
-
-	total_items = sum(len(doc.items or []) for doc in eligible_docs)
-	if total_items > 5000:
-		frappe.throw("Maximum total items per request is 5000.")
+	get_company_mra_settings(company)
 
 	task_id = uuid4().hex
 	frappe.enqueue(
@@ -206,129 +197,43 @@ def batch_transmit_invoices(sales_invoices):
 
 
 def batch_transmit_job(sales_invoices, company=None, task_id=None):
+	"""Send one invoice per request so each one chains to the invoice MRA accepted just before it."""
 	title = "MRA Batch Transmit"
 	frappe.publish_progress(0, title=title, description="Preparing invoices...", task_id=task_id)
 
-	docs = []
-	for name in sales_invoices:
+	names = [
+		name
+		for name in sales_invoices
+		if not company or frappe.db.get_value("Sales Invoice", name, "company") == company
+	]
+	for idx, name in enumerate(names, start=1):
 		doc = frappe.get_doc("Sales Invoice", name)
-		if company and doc.company != company:
-			continue
-		docs.append(doc)
-
-	if not docs:
-		frappe.publish_progress(100, title=title, description="No invoices to process.", task_id=task_id)
-		return
-
-	company = company or docs[0].company
-	settings_detail = get_company_mra_settings(company, throw=False)
-	if not settings_detail or not settings_detail.public_key_certificate:
-		for doc in docs:
-			log = _reset_or_create_log(doc, "[]", allow_existing_log=True)
-			if not log:
-				continue
-			log.status = "ERRORS"
-			log.error_summary = (
-				f"EBS Setting with Public Key Certificate is required for company {company}."
-			)
-			log.save(ignore_permissions=True)
-			doc.db_set("mra_status", "ERRORS", update_modified=False)
-		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
-		return
-
-	payload_list = []
-	for idx, doc in enumerate(docs, start=1):
-		payload_list.extend(build_mra_invoice_payload(doc))
-		percent = int(idx / max(len(docs), 1) * 10)
+		if (doc.get("mra_status") or "").upper() != "SUCCESS":
+			_send_batch_invoice(doc)
+		# Keep each MRA result even if a later invoice fails.
+		frappe.db.commit()  # nosemgrep
 		frappe.publish_progress(
-			percent,
+			int(idx / len(names) * 100),
 			title=title,
-			description=f"Building payload ({idx}/{len(docs)})",
-			task_id=task_id,
-		)
-
-	payload_json = json.dumps(payload_list)
-
-	logs = {}
-	for doc in docs:
-		log = _reset_or_create_log(doc, payload_json, allow_existing_log=True)
-		if log:
-			logs[doc.name] = log
-
-	try:
-		signed_hash = sign_payload(payload_json, settings_detail)
-		request_payload, response = transmit_invoice(
-			payload_json,
-			signed_hash,
-			company=company,
-			settings_detail=settings_detail,
-		)
-	except Exception as exc:
-		for doc in docs:
-			log = logs.get(doc.name)
-			if not log:
-				continue
-			log.status = "ERRORS"
-			log.error_summary = str(exc)
-			log.save(ignore_permissions=True)
-			doc.db_set("mra_status", "ERRORS", update_modified=False)
-		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
-		return
-
-	inv_map = {}
-	for inv in response.get("fiscalisedInvoices") or []:
-		if inv.get("invoiceIdentifier"):
-			inv_map[inv.get("invoiceIdentifier")] = inv
-
-	for idx, doc in enumerate(docs, start=1):
-		log = logs.get(doc.name)
-		if not log:
-			continue
-
-		log.request_id = request_payload.get("requestId")
-		log.request_datetime = request_payload.get("requestDateTime")
-		log.response_id = response.get("responseId")
-		log.response_datetime = response.get("responseDateTime")
-		log.response_json = json.dumps(response)
-
-		inv_resp = inv_map.get(doc.name)
-		if not inv_resp:
-			log.status = "ERRORS"
-			log.error_summary = "No response for invoice in batch transmit."
-			log.save(ignore_permissions=True)
-			doc.db_set("mra_status", log.status, update_modified=False)
-			continue
-
-		log.status = inv_resp.get("status") or response.get("status") or "ERROR"
-
-		irn = inv_resp.get("irn") or inv_resp.get("uuid")
-		qr_code = inv_resp.get("qrCode")
-		errors = inv_resp.get("errorMessages") or []
-
-		log.mra_uuid = irn or ""
-		log.mra_qr_code = qr_code or ""
-
-		if irn:
-			doc.db_set("mra_uuid", irn, update_modified=False)
-		if qr_code:
-			doc.db_set("mra_qr_code", qr_code, update_modified=False)
-
-		if errors:
-			log.error_summary = json.dumps(errors)
-		elif (log.status or "").upper() in ("ERROR", "ERRORS", "HAS_ERRORS"):
-			log.error_summary = json.dumps(response.get("errorMessages") or [])
-		else:
-			log.error_summary = ""
-
-		log.save(ignore_permissions=True)
-		doc.db_set("mra_status", log.status, update_modified=False)
-
-		percent = int(idx / max(len(docs), 1) * 100)
-		frappe.publish_progress(
-			percent,
-			title=title,
-			description=f"Processed {idx}/{len(docs)}",
+			description=f"Processed {idx}/{len(names)}",
 			task_id=task_id,
 		)
 
 	frappe.publish_progress(100, title=title, description="Completed.", task_id=task_id)
+
+
+def _send_batch_invoice(doc):
+	"""Send one batch invoice; record a build or send error on its log so the batch continues."""
+	frappe.db.savepoint("mra_batch_invoice")
+	try:
+		_send_invoice_to_mra(doc, allow_existing_log=True)
+	except Exception as exc:
+		frappe.db.rollback(save_point="mra_batch_invoice")
+		frappe.log_error(
+			title="MRA batch transmit failed", reference_doctype="Sales Invoice", reference_name=doc.name
+		)
+		log = _reset_or_create_log(doc, "[]", allow_existing_log=True)
+		log.status = "ERRORS"
+		log.error_summary = str(exc)
+		log.save(ignore_permissions=True)
+		doc.db_set("mra_status", "ERRORS", update_modified=False)
