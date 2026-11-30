@@ -2,6 +2,7 @@ import json
 from uuid import uuid4
 
 import frappe
+from frappe import _
 from frappe.utils import cint
 
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
@@ -122,6 +123,17 @@ def create_invoice_log(doc, method=None):
 	if not cint(settings_detail.auto_send_to_mra_on_submit):
 		return
 	_send_invoice_to_mra(doc, allow_existing_log=False)
+
+
+def before_cancel_invoice(doc, method=None):
+	"""Block cancel once MRA has fiscalised the invoice; corrections go through CRN or DRN."""
+	if doc.get("mra_uuid") or (doc.get("mra_status") or "").upper() == "SUCCESS":
+		frappe.throw(
+			_(
+				"Cannot cancel Sales Invoice {0} because MRA has fiscalised it. Raise a credit note or debit note instead."
+			).format(doc.name),
+			title=_("Fiscalised by MRA"),
+		)
 
 
 @frappe.whitelist(methods=["POST"])
