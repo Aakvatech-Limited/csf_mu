@@ -2,7 +2,9 @@ import json
 from uuid import uuid4
 
 import frappe
+import requests
 from frappe import _
+from frappe.query_builder.functions import Coalesce
 from frappe.utils import cint
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
@@ -68,6 +70,11 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 			company=doc.company,
 			settings_detail=settings_detail,
 		)
+	except requests.RequestException as exc:
+		# Connection or timeout: stay PENDING so send_pending_invoices retries it.
+		log.error_summary = f"MRA not reachable, will retry: {exc}"
+		log.save(ignore_permissions=True)
+		return
 	except Exception as exc:
 		log.status = "ERRORS"
 		log.error_summary = str(exc)
@@ -115,7 +122,58 @@ def create_invoice_log(doc, method=None):
 		return
 	if not cint(settings_detail.auto_send_to_mra_on_submit):
 		return
-	_send_invoice_to_mra(doc, allow_existing_log=False)
+	# Send after commit so submit never waits on MRA; the scheduler retries if this fails.
+	doc.db_set("mra_status", "PENDING", update_modified=False)
+	frappe.enqueue(
+		"csf_mu.csf_mu.utils.mra_invoice.send_invoice_job",
+		queue="short",
+		enqueue_after_commit=True,
+		sales_invoice=doc.name,
+	)
+
+
+def send_invoice_job(sales_invoice):
+	send_queued_invoice(sales_invoice)
+
+
+def send_pending_invoices():
+	"""Scheduled: send PENDING invoices per company in counter order; stop a company at a connection failure."""
+	for setting in frappe.get_all(
+		"EBS Setting",
+		filters={"auto_send_to_mra_on_submit": 1},
+		fields=["company", "max_invoices_per_request"],
+	):
+		for name in get_pending_invoices(setting.company, setting.max_invoices_per_request or 500):
+			status = send_queued_invoice(name)
+			# Keep each MRA result even if a later invoice fails.
+			frappe.db.commit()  # nosemgrep
+			if status == "PENDING":
+				break
+
+
+def get_pending_invoices(company, limit):
+	invoice = frappe.qb.DocType("Sales Invoice")
+	return (
+		frappe.qb.from_(invoice)
+		.select(invoice.name)
+		.where((invoice.docstatus == 1) & (invoice.company == company) & (invoice.mra_status == "PENDING"))
+		# Unsent invoices have counter 0; send them after the ones that already have a counter.
+		.orderby(Coalesce(invoice.mra_invoice_counter, 0) == 0)
+		.orderby(invoice.mra_invoice_counter)
+		.orderby(invoice.creation)
+		.limit(limit)
+	).run(pluck=True)
+
+
+def send_queued_invoice(sales_invoice):
+	"""Send one invoice once: lock the EBS Setting row, re-read the status, skip if already accepted."""
+	company = frappe.db.get_value("Sales Invoice", sales_invoice, "company")
+	get_company_mra_settings(company, for_update=True)
+	status = frappe.db.get_value("Sales Invoice", sales_invoice, "mra_status", for_update=True)
+	if (status or "").upper() == "SUCCESS":
+		return status
+	_send_batch_invoice(frappe.get_doc("Sales Invoice", sales_invoice))
+	return frappe.db.get_value("Sales Invoice", sales_invoice, "mra_status")
 
 
 def before_cancel_invoice(doc, method=None):
@@ -207,9 +265,7 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 		if not company or frappe.db.get_value("Sales Invoice", name, "company") == company
 	]
 	for idx, name in enumerate(names, start=1):
-		doc = frappe.get_doc("Sales Invoice", name)
-		if (doc.get("mra_status") or "").upper() != "SUCCESS":
-			_send_batch_invoice(doc)
+		send_queued_invoice(name)
 		# Keep each MRA result even if a later invoice fails.
 		frappe.db.commit()  # nosemgrep
 		frappe.publish_progress(
