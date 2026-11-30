@@ -10,7 +10,7 @@ from frappe.utils import add_to_date, now_datetime
 from frappe.utils.password import set_encrypted_password
 
 from csf_mu.csf_mu.report.mra_integration_monitor.mra_integration_monitor import get_report_summary
-from csf_mu.csf_mu.utils.mra_integrity import get_request_hash, verify_log
+from csf_mu.csf_mu.utils.mra_integrity import get_request_hash, verify_all_logs, verify_log
 from csf_mu.csf_mu.utils.mra_invoice import (
 	_reset_or_create_log,
 	_send_batch_invoice,
@@ -335,3 +335,15 @@ class TestIntegrity(MRAInvoiceTestCase):
 	def test_monitor_counts_tampered(self):
 		summary = get_report_summary([{"integrity_status": "Tampered"}, {"integrity_status": "Verified"}])
 		self.assertEqual(next(row["value"] for row in summary if row["label"] == "Tampered"), 1)
+
+	def test_failing_log_is_flagged_and_does_not_stop_others(self):
+		broken = self.accept(self.insert_invoice("MRA-HASH-1").name)
+		healthy = self.accept(self.insert_invoice("MRA-HASH-2").name)
+		frappe.db.set_value("MRA Einvoice Log", broken, "request_json", "not json")
+		frappe.db.set_value("MRA Einvoice Log", broken, "request_hash", get_request_hash("not json"))
+		verify_all_logs()
+		self.assertEqual(frappe.db.get_value("MRA Einvoice Log", broken, "integrity_status"), "Tampered")
+		self.assertIn(
+			"Integrity check failed", frappe.db.get_value("MRA Einvoice Log", broken, "integrity_details")
+		)
+		self.assertEqual(frappe.db.get_value("MRA Einvoice Log", healthy, "integrity_status"), "Verified")
