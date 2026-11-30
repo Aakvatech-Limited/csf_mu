@@ -44,7 +44,14 @@ def _without_master_data(payload):
 
 def verify_log(log_name):
 	log = frappe.get_doc("MRA Einvoice Log", log_name)
-	problems = get_integrity_problems(log)
+	try:
+		problems = get_integrity_problems(log)
+	except Exception as exc:
+		# A log that cannot be checked is reported as tampered, and the daily run goes on.
+		frappe.log_error(
+			title="MRA integrity check failed", reference_doctype="MRA Einvoice Log", reference_name=log_name
+		)
+		problems = [_("Integrity check failed: {0}").format(str(exc))]
 	# db_set: an accepted log is read-only for users; only this check records its result.
 	log.db_set(
 		{
