@@ -10,13 +10,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.padding import PKCS7
+from frappe import _
 from frappe.utils import get_datetime, get_site_path, now_datetime
+from frappe.utils.password import set_encrypted_password
 
-from csf_mu.csf_mu.utils.mra_settings import (
-	get_company_mra_settings,
-	get_mra_settings,
-)
-
+from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 
 MRA_DATETIME_FORMAT = "%Y%m%d %H:%M:%S"
 TOKEN_REFRESH_BUFFER = timedelta(minutes=10)
@@ -103,14 +101,11 @@ def _parse_mra_datetime(value):
 		return None
 
 
-def get_token_and_mra_key(company, settings=None, settings_detail=None):
-	settings = settings or get_mra_settings()
+def get_token_and_mra_key(company, settings_detail=None):
 	settings_detail = settings_detail or get_company_mra_settings(company)
 
 	if not settings_detail.public_key_certificate:
-		frappe.throw(
-			f"Public Key Certificate is required in CSF MU Settings Detail for company {company}."
-		)
+		frappe.throw(_("Public Key Certificate is required in EBS Setting for company {0}.").format(company))
 
 	now = now_datetime()
 	cached_token = settings_detail.token
@@ -151,7 +146,7 @@ def get_token_and_mra_key(company, settings=None, settings_detail=None):
 	}
 
 	resp = requests.post(
-		settings.auth_url,
+		settings_detail.auth_url,
 		headers=_auth_headers(settings_detail),
 		json=auth_request,
 		timeout=DEFAULT_TIMEOUT,
@@ -183,12 +178,9 @@ def get_token_and_mra_key(company, settings=None, settings_detail=None):
 		mra_key = base64.b64decode(decrypted)
 	except Exception:
 		mra_key = decrypted
-	try:
-		settings_detail.set_password(
-			"mra_encryption_key", base64.b64encode(mra_key).decode()
-		)
-	except Exception:
-		pass
+	set_encrypted_password(
+		"EBS Setting", settings_detail.name, base64.b64encode(mra_key).decode(), "mra_encryption_key"
+	)
 
 	return data.get("token"), mra_key
 
@@ -219,12 +211,9 @@ def encrypt_invoice(payload_json, mra_key):
 	return base64.b64encode(encrypted).decode()
 
 
-def transmit_invoice(payload_json, signed_hash, company, settings=None, settings_detail=None):
-	settings = settings or get_mra_settings()
+def transmit_invoice(payload_json, signed_hash, company, settings_detail=None):
 	settings_detail = settings_detail or get_company_mra_settings(company)
-	token, mra_key = get_token_and_mra_key(
-		company=company, settings=settings, settings_detail=settings_detail
-	)
+	token, mra_key = get_token_and_mra_key(company=company, settings_detail=settings_detail)
 
 	request_id = now_datetime().strftime("%Y%m%d%H%M%S")
 	request_datetime = _format_mra_datetime(now_datetime())
@@ -239,7 +228,7 @@ def transmit_invoice(payload_json, signed_hash, company, settings=None, settings
 	}
 
 	resp = requests.post(
-		settings.transmit_url,
+		settings_detail.transmit_url,
 		headers=_transmit_headers(settings_detail, token),
 		json=request_payload,
 		timeout=DEFAULT_TIMEOUT,
