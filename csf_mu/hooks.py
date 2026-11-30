@@ -164,9 +164,7 @@ after_migrate = "csf_mu.patches.custom_fields.create_csf_mu_custom_fields.execut
 # ---------------
 
 scheduler_events = {
-	"cron": {
-		"*/5 * * * *": ["csf_mu.csf_mu.utils.mra_invoice.send_pending_invoices"],
-	},
+	"hourly": ["csf_mu.csf_mu.utils.mra_invoice.send_pending_invoices"],
 }
 
 # scheduler_events = {
