@@ -149,8 +149,11 @@ def get_previous_note_hash(doc, invoice_type_desc):
 	return prev_hash
 
 
-def build_mra_invoice_payload(doc):
-	"""Build raw MRA invoice JSON (list with one invoice)."""
+def build_mra_invoice_payload(doc, rebuild=False):
+	"""Build raw MRA invoice JSON (list with one invoice).
+
+	rebuild=True rebuilds a sent invoice from its stored counter and hash without writing anything.
+	"""
 	if isinstance(doc, str):
 		doc = frappe.get_doc("Sales Invoice", doc)
 
@@ -162,11 +165,11 @@ def build_mra_invoice_payload(doc):
 
 	invoice_type_desc = _resolve_invoice_type(doc)
 	_validate_credit_debit(doc, invoice_type_desc)
-	if not doc.get("mra_invoice_type_desc"):
+	if not rebuild and not doc.get("mra_invoice_type_desc"):
 		doc.db_set("mra_invoice_type_desc", invoice_type_desc, update_modified=False)
 	invoice_ref_identifier = doc.get("return_against") if invoice_type_desc in ("CRN", "DRN") else ""
 	reason_stated = doc.get("mra_reason_stated") if invoice_type_desc in ("CRN", "DRN") else ""
-	invoice_counter = _get_invoice_counter(doc)
+	invoice_counter = str(doc.mra_invoice_counter) if rebuild else _get_invoice_counter(doc)
 
 	items = []
 	total_vat_amount = 0
@@ -215,7 +218,9 @@ def build_mra_invoice_payload(doc):
 		"invoiceIdentifier": doc.name,
 		"invoiceCounter": invoice_counter,
 		"invoiceRefIdentifier": invoice_ref_identifier,
-		"previousNoteHash": get_previous_note_hash(doc, invoice_type_desc),
+		"previousNoteHash": doc.mra_previous_note_hash
+		if rebuild
+		else get_previous_note_hash(doc, invoice_type_desc),
 		"reasonStated": reason_stated,
 		"dateTimeInvoiceIssued": _format_mra_datetime(f"{doc.posting_date} {posting_time}"),
 		"totalVatAmount": str(round(total_vat_amount, 2)),
