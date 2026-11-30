@@ -1,8 +1,18 @@
+import base64
+import os
+
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_to_date
+from frappe.utils import add_to_date, now_datetime
+from frappe.utils.password import set_encrypted_password
 
-from csf_mu.csf_mu.utils.mra_invoice import _send_batch_invoice, before_cancel_invoice
+from csf_mu.csf_mu.utils.mra_invoice import (
+	_send_batch_invoice,
+	before_cancel_invoice,
+	create_invoice_log,
+	get_pending_invoices,
+	send_queued_invoice,
+)
 from csf_mu.csf_mu.utils.mra_payload import (
 	_compute_previous_note_hash,
 	_get_invoice_counter,
@@ -34,8 +44,8 @@ class TestBeforeCancelInvoice(IntegrationTestCase):
 		before_cancel_invoice(make_sales_invoice())
 
 
-class TestPreviousNoteHash(IntegrationTestCase):
-	"""Chain links each send to the invoice MRA accepted most recently; counters never change."""
+class MRAInvoiceTestCase(IntegrationTestCase):
+	"""Fresh company and EBS Setting, with helpers to insert and send invoices."""
 
 	def setUp(self):
 		used = frappe.get_all(
@@ -96,6 +106,10 @@ class TestPreviousNoteHash(IntegrationTestCase):
 
 	def stored_hash(self, name):
 		return frappe.db.get_value("Sales Invoice", name, "mra_previous_note_hash")
+
+
+class TestPreviousNoteHash(MRAInvoiceTestCase):
+	"""Chain links each send to the invoice MRA accepted most recently; counters never change."""
 
 	def test_first_invoice_sends_and_stores_zero(self):
 		self.insert_invoice("MRA-HASH-1")
@@ -186,3 +200,64 @@ class TestMRAEinvoiceLogReadOnly(IntegrationTestCase):
 		log = self.make_log("ERRORS")
 		log.status = "SUCCESS"
 		log.save(ignore_permissions=True)
+
+
+class TestOfflineSend(MRAInvoiceTestCase):
+	"""MRA unreachable: invoices stay PENDING and the scheduler sends them in counter order."""
+
+	def setUp(self):
+		super().setUp()
+		setting = frappe.db.get_value("EBS Setting", {"company": self.company})
+		frappe.db.set_value(
+			"EBS Setting",
+			setting,
+			{
+				"public_key_certificate": "/private/files/test-mra.crt",
+				"enable_invoice_signature": 0,
+				"auto_send_to_mra_on_submit": 1,
+				"transmit_url": "http://127.0.0.1:9/transmit",
+				"token": "cached-token",
+				"token_expiry": add_to_date(now_datetime(), hours=2),
+			},
+		)
+		set_encrypted_password(
+			"EBS Setting", setting, base64.b64encode(os.urandom(32)).decode(), "mra_encryption_key"
+		)
+
+	def status_of(self, name):
+		return frappe.db.get_value("Sales Invoice", name, "mra_status")
+
+	def test_connection_failure_stays_pending_with_counter_and_hash(self):
+		self.insert_invoice("MRA-HASH-1")
+		self.assertEqual(send_queued_invoice("MRA-HASH-1"), "PENDING")
+		log = frappe.get_doc("MRA Einvoice Log", {"sales_invoice": "MRA-HASH-1"})
+		self.assertEqual(log.status, "PENDING")
+		self.assertIn("will retry", log.error_summary)
+		self.assertTrue(self.counter_of("MRA-HASH-1"))
+		self.assertEqual(self.stored_hash("MRA-HASH-1"), "0")
+
+	def test_submit_marks_pending_without_calling_mra(self):
+		doc = self.insert_invoice("MRA-HASH-1")
+		create_invoice_log(doc)
+		self.assertEqual(self.status_of("MRA-HASH-1"), "PENDING")
+		self.assertFalse(frappe.db.exists("MRA Einvoice Log", {"sales_invoice": "MRA-HASH-1"}))
+
+	def test_pending_invoices_follow_counter_then_creation(self):
+		for i in (1, 2, 3):
+			self.insert_invoice(f"MRA-HASH-{i}").db_set("mra_status", "PENDING")
+		send_queued_invoice("MRA-HASH-3")
+		self.assertEqual(get_pending_invoices(self.company, 10), ["MRA-HASH-3", "MRA-HASH-1", "MRA-HASH-2"])
+		self.assertEqual(get_pending_invoices(self.company, 1), ["MRA-HASH-3"])
+
+	def test_data_error_is_not_retried(self):
+		doc = self.insert_invoice("MRA-HASH-1")
+		doc.db_set({"mra_status": "PENDING", "is_return": 1})
+		self.assertEqual(send_queued_invoice("MRA-HASH-1"), "ERRORS")
+		self.assertEqual(get_pending_invoices(self.company, 10), [])
+
+	def test_accepted_invoice_is_not_sent_again(self):
+		self.insert_invoice("MRA-HASH-1")
+		self.send("MRA-HASH-1")
+		counter = self.counter_of("MRA-HASH-1")
+		self.assertEqual(send_queued_invoice("MRA-HASH-1"), "SUCCESS")
+		self.assertEqual(self.counter_of("MRA-HASH-1"), counter)
