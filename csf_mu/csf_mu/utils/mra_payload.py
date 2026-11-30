@@ -103,11 +103,17 @@ def _normalize_amount(value, invoice_type_desc):
 	return amount
 
 
+def get_mra_issued_on(doc):
+	"""Server time at submit; invoices submitted before mra_issued_on existed use their posting date."""
+	if doc.get("mra_issued_on"):
+		return doc.mra_issued_on
+	return f"{doc.posting_date} {doc.posting_time or '00:00:00'}"
+
+
 def _compute_previous_note_hash(previous_doc, invoice_type_desc):
 	company = frappe.get_doc("Company", previous_doc.company)
 	brn = company.get("mra_brn") or ""
-	posting_time = previous_doc.posting_time or "00:00:00"
-	date_time = _format_mra_datetime(f"{previous_doc.posting_date} {posting_time}")
+	date_time = _format_mra_datetime(get_mra_issued_on(previous_doc))
 	total_amt_paid = _normalize_amount(previous_doc.grand_total, invoice_type_desc)
 	if int(total_amt_paid) == total_amt_paid:
 		total_amt_paid = int(total_amt_paid)
@@ -210,7 +216,6 @@ def build_mra_invoice_payload(doc, rebuild=False):
 	discount_total = _normalize_amount(doc.discount_amount, invoice_type_desc)
 	total_amt_paid = _normalize_amount(doc.grand_total or invoice_total, invoice_type_desc)
 
-	posting_time = doc.posting_time or "00:00:00"
 	payload = {
 		"personType": person_type,
 		"transactionType": transaction_type,
@@ -222,7 +227,7 @@ def build_mra_invoice_payload(doc, rebuild=False):
 		if rebuild
 		else get_previous_note_hash(doc, invoice_type_desc),
 		"reasonStated": reason_stated,
-		"dateTimeInvoiceIssued": _format_mra_datetime(f"{doc.posting_date} {posting_time}"),
+		"dateTimeInvoiceIssued": _format_mra_datetime(get_mra_issued_on(doc)),
 		"totalVatAmount": str(round(total_vat_amount, 2)),
 		"totalAmtWoVatCur": str(round(total_amt_wo_vat_cur, 2)),
 		"currency": doc.currency or "MUR",
