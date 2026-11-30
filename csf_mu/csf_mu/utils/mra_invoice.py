@@ -48,9 +48,7 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 		if not log:
 			return
 		log.status = "ERRORS"
-		log.error_summary = (
-			f"EBS Setting with Public Key Certificate is required for company {doc.company}."
-		)
+		log.error_summary = f"EBS Setting with Public Key Certificate is required for company {doc.company}."
 		log.save(ignore_permissions=True)
 		doc.db_set("mra_status", "ERRORS", update_modified=False)
 		return
@@ -228,9 +226,7 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 			if not log:
 				continue
 			log.status = "ERRORS"
-			log.error_summary = (
-				f"EBS Setting with Public Key Certificate is required for company {company}."
-			)
+			log.error_summary = f"EBS Setting with Public Key Certificate is required for company {company}."
 			log.save(ignore_permissions=True)
 			doc.db_set("mra_status", "ERRORS", update_modified=False)
 		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
