@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -8,7 +9,10 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 from frappe.utils.password import set_encrypted_password
 
+from csf_mu.csf_mu.report.mra_integration_monitor.mra_integration_monitor import get_report_summary
+from csf_mu.csf_mu.utils.mra_integrity import get_request_hash, verify_log
 from csf_mu.csf_mu.utils.mra_invoice import (
+	_reset_or_create_log,
 	_send_batch_invoice,
 	before_cancel_invoice,
 	create_invoice_log,
@@ -18,6 +22,7 @@ from csf_mu.csf_mu.utils.mra_invoice import (
 from csf_mu.csf_mu.utils.mra_payload import (
 	_compute_previous_note_hash,
 	_get_invoice_counter,
+	build_mra_invoice_payload,
 	get_previous_note_hash,
 )
 
@@ -198,6 +203,11 @@ class TestMRAEinvoiceLogReadOnly(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot be deleted"):
 			frappe.delete_doc("MRA Einvoice Log", log.name, ignore_permissions=True)
 
+	def test_failed_log_cannot_be_deleted(self):
+		log = self.make_log("ERRORS")
+		with self.assertRaisesRegex(frappe.ValidationError, "cannot be deleted"):
+			frappe.delete_doc("MRA Einvoice Log", log.name, ignore_permissions=True)
+
 	def test_failed_log_can_be_updated_for_resend(self):
 		log = self.make_log("ERRORS")
 		log.status = "SUCCESS"
@@ -286,3 +296,42 @@ class TestOfflineSend(MRAInvoiceTestCase):
 			self.assertEqual(send_queued_invoice("MRA-HASH-1"), "PENDING")
 		finally:
 			server.server_close()
+
+
+class TestIntegrity(MRAInvoiceTestCase):
+	"""Accepted logs keep a SHA-256 of the request; a rebuild from the invoice must match it."""
+
+	def accept(self, name):
+		doc = frappe.get_doc("Sales Invoice", name)
+		payload_json = json.dumps(build_mra_invoice_payload(doc))
+		log = _reset_or_create_log(doc, payload_json)
+		log.db_set({"status": "SUCCESS", "mra_uuid": "IRN-1"})
+		doc.db_set({"mra_status": "SUCCESS", "mra_uuid": "IRN-1"})
+		return log.name
+
+	def test_log_stores_hash_of_request(self):
+		log = frappe.get_doc("MRA Einvoice Log", self.accept(self.insert_invoice("MRA-HASH-1").name))
+		self.assertEqual(log.request_hash, get_request_hash(log.request_json))
+
+	def test_untouched_invoice_is_verified(self):
+		self.assertEqual(verify_log(self.accept(self.insert_invoice("MRA-HASH-1").name)), "Verified")
+
+	def test_amount_changed_in_database_is_flagged(self):
+		log_name = self.accept(self.insert_invoice("MRA-HASH-1").name)
+		frappe.db.set_value("Sales Invoice", "MRA-HASH-1", "grand_total", 999)
+		self.assertEqual(verify_log(log_name), "Tampered")
+		self.assertIn("totalAmtPaid", frappe.db.get_value("MRA Einvoice Log", log_name, "integrity_details"))
+
+	def test_stored_request_changed_in_database_is_flagged(self):
+		log_name = self.accept(self.insert_invoice("MRA-HASH-1").name)
+		frappe.db.set_value("MRA Einvoice Log", log_name, "request_json", "[]")
+		self.assertEqual(verify_log(log_name), "Tampered")
+
+	def test_irn_changed_in_database_is_flagged(self):
+		log_name = self.accept(self.insert_invoice("MRA-HASH-1").name)
+		frappe.db.set_value("Sales Invoice", "MRA-HASH-1", "mra_uuid", "IRN-2")
+		self.assertEqual(verify_log(log_name), "Tampered")
+
+	def test_monitor_counts_tampered(self):
+		summary = get_report_summary([{"integrity_status": "Tampered"}, {"integrity_status": "Verified"}])
+		self.assertEqual(next(row["value"] for row in summary if row["label"] == "Tampered"), 1)
