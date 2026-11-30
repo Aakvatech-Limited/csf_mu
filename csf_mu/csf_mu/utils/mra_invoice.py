@@ -5,7 +5,7 @@ import frappe
 import requests
 from frappe import _
 from frappe.query_builder.functions import Coalesce
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
@@ -120,6 +120,10 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 
 
 def create_invoice_log(doc, method=None):
+	# MRA requirement 10: the issue date is the server submit time, which users cannot change.
+	# Recorded even while EBS Setting is disabled, so invoices sent later keep their real time.
+	if frappe.db.exists("EBS Setting", doc.company):
+		doc.db_set("mra_issued_on", now_datetime(), update_modified=False)
 	settings_detail = get_company_mra_settings(doc.company, throw=False)
 	if not settings_detail:
 		return
