@@ -143,7 +143,10 @@ doc_events = {
 		],
 		"before_submit": "csf_mu.csf_mu.utils.vat_return.set_sales_invoice_vat_return_types",
 		"on_submit": "csf_mu.csf_mu.utils.mra_invoice.create_invoice_log",
-		"before_cancel": "csf_mu.csf_mu.utils.vat_claim_lock.before_cancel_invoice",
+		"before_cancel": [
+			"csf_mu.csf_mu.utils.mra_invoice.before_cancel_invoice",
+			"csf_mu.csf_mu.utils.vat_claim_lock.before_cancel_invoice",
+		],
 	},
 	"Purchase Invoice": {
 		"validate": [
