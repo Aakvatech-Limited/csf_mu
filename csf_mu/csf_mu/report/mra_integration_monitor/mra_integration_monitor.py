@@ -68,6 +68,8 @@ def get_columns():
 			"width": 160,
 		},
 		{"label": "Error Summary", "fieldname": "error_summary", "fieldtype": "Data", "width": 320},
+		{"label": "Integrity", "fieldname": "integrity_status", "fieldtype": "Data", "width": 100},
+		{"label": "Integrity Details", "fieldname": "integrity_details", "fieldtype": "Data", "width": 320},
 	]
 
 
@@ -120,6 +122,8 @@ def get_data(filters):
 			"request_datetime",
 			"response_datetime",
 			"error_summary",
+			"integrity_status",
+			"integrity_details",
 		],
 	)
 	log_by_invoice = {row.sales_invoice: row for row in logs}
@@ -141,6 +145,8 @@ def get_data(filters):
 				"request_datetime": log.get("request_datetime"),
 				"response_datetime": log.get("response_datetime"),
 				"error_summary": log.get("error_summary"),
+				"integrity_status": log.get("integrity_status"),
+				"integrity_details": log.get("integrity_details"),
 			}
 		)
 
@@ -152,6 +158,7 @@ def get_report_summary(data):
 	success = 0
 	errors = 0
 	pending = 0
+	tampered = sum(1 for row in data if row.get("integrity_status") == "Tampered")
 
 	for row in data:
 		status = (row.get("mra_status") or "").upper()
@@ -169,6 +176,7 @@ def get_report_summary(data):
 		{"value": success, "indicator": "Green", "label": "Success", "datatype": "Int"},
 		{"value": errors, "indicator": "Red", "label": "Errors", "datatype": "Int"},
 		{"value": pending, "indicator": "Orange", "label": "Pending", "datatype": "Int"},
+		{"value": tampered, "indicator": "Red", "label": "Tampered", "datatype": "Int"},
 		{
 			"value": success_rate,
 			"indicator": "Green",
