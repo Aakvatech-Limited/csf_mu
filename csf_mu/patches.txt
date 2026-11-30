@@ -9,3 +9,4 @@ csf_mu.patches.custom_fields.create_csf_mu_custom_fields
 csf_mu.patches.vat_return_type_13
 csf_mu.patches.migrate_settings_detail_to_ebs_setting
 csf_mu.patches.move_ebs_key_files_to_private
+csf_mu.patches.move_company_settings_to_ebs_setting
