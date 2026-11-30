@@ -1,5 +1,7 @@
 import base64
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -261,3 +263,26 @@ class TestOfflineSend(MRAInvoiceTestCase):
 		counter = self.counter_of("MRA-HASH-1")
 		self.assertEqual(send_queued_invoice("MRA-HASH-1"), "SUCCESS")
 		self.assertEqual(self.counter_of("MRA-HASH-1"), counter)
+
+	def test_mra_server_error_stays_pending(self):
+		class Unavailable(BaseHTTPRequestHandler):
+			def do_POST(self):
+				self.send_response(503)
+				self.end_headers()
+
+			def log_message(self, *args):
+				pass
+
+		server = HTTPServer(("127.0.0.1", 0), Unavailable)
+		threading.Thread(target=server.handle_request, daemon=True).start()
+		frappe.db.set_value(
+			"EBS Setting",
+			{"company": self.company},
+			"transmit_url",
+			f"http://127.0.0.1:{server.server_port}/transmit",
+		)
+		self.insert_invoice("MRA-HASH-1")
+		try:
+			self.assertEqual(send_queued_invoice("MRA-HASH-1"), "PENDING")
+		finally:
+			server.server_close()
