@@ -12,21 +12,7 @@ class VATReturnFiling(Document):
     def _apply_company_defaults(self):
         if not self.company:
             return
-        settings = frappe.db.get_value(
-            "CSF MU Company Settings",
-            self.company,
-            [
-                "default_recovery_percentage",
-                "vat_reconciliation_tolerance",
-                "auto_allocate_rounding_difference",
-                "block_unexplained_vat_differences",
-            ],
-            as_dict=True,
-        )
-        if not settings:
-            frappe.throw(
-                f"Create CSF MU Company Settings for {self.company} before VAT filing."
-            )
+        settings = engine.get_vat_filing_defaults(self.company)
         self.configured_recovery_percentage = settings.default_recovery_percentage
         if self.recovery_percentage is None:
             self.recovery_percentage = settings.default_recovery_percentage
