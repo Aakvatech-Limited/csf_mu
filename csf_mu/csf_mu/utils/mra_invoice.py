@@ -9,6 +9,7 @@ from frappe.utils import cint
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
+from csf_mu.csf_mu.utils.mra_integrity import get_request_hash
 from csf_mu.csf_mu.utils.mra_payload import build_mra_invoice_payload
 
 
@@ -22,6 +23,7 @@ def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
 		log.status = "PENDING"
 		log.error_summary = ""
 		log.request_json = payload_json
+		log.request_hash = get_request_hash(payload_json)
 		log.response_json = ""
 		log.request_id = ""
 		log.request_datetime = ""
@@ -37,6 +39,7 @@ def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
 		log.status = "PENDING"
 		log.invoice_identifier = doc.name
 		log.request_json = payload_json
+		log.request_hash = get_request_hash(payload_json)
 		log.insert(ignore_permissions=True)
 
 	doc.db_set("mra_status", "PENDING", update_modified=False)
