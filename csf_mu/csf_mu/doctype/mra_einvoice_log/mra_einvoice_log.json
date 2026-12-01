@@ -20,8 +20,14 @@
   "mra_uuid",
   "mra_qr_code",
   "error_summary",
+  "section_break_integrity",
+  "integrity_status",
+  "integrity_checked_on",
+  "column_break_integrity",
+  "integrity_details",
   "section_break_payloads",
   "request_json",
+  "request_hash",
   "response_json"
  ],
  "fields": [
@@ -30,14 +36,16 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Sales Invoice",
-   "options": "Sales Invoice"
+   "options": "Sales Invoice",
+   "read_only": 1
   },
   {
    "fieldname": "company",
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Company",
-   "options": "Company"
+   "options": "Company",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_1",
@@ -48,12 +56,14 @@
    "fieldname": "status",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Status"
+   "label": "Status",
+   "read_only": 1
   },
   {
    "fieldname": "invoice_identifier",
    "fieldtype": "Data",
-   "label": "Invoice Identifier"
+   "label": "Invoice Identifier",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_request",
@@ -63,12 +73,14 @@
   {
    "fieldname": "request_id",
    "fieldtype": "Data",
-   "label": "Request ID"
+   "label": "Request ID",
+   "read_only": 1
   },
   {
    "fieldname": "request_datetime",
    "fieldtype": "Data",
-   "label": "Request Datetime"
+   "label": "Request Datetime",
+   "read_only": 1
   },
   {
    "fieldname": "column_break_req",
@@ -77,12 +89,14 @@
   {
    "fieldname": "response_id",
    "fieldtype": "Data",
-   "label": "Response ID"
+   "label": "Response ID",
+   "read_only": 1
   },
   {
    "fieldname": "response_datetime",
    "fieldtype": "Data",
-   "label": "Response Datetime"
+   "label": "Response Datetime",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_response",
@@ -92,17 +106,20 @@
   {
    "fieldname": "mra_uuid",
    "fieldtype": "Data",
-   "label": "IRN"
+   "label": "IRN",
+   "read_only": 1
   },
   {
    "fieldname": "mra_qr_code",
    "fieldtype": "Long Text",
-   "label": "MRA QR Code"
+   "label": "MRA QR Code",
+   "read_only": 1
   },
   {
    "fieldname": "error_summary",
    "fieldtype": "Small Text",
-   "label": "Error Summary"
+   "label": "Error Summary",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_payloads",
@@ -113,19 +130,57 @@
    "fieldname": "request_json",
    "fieldtype": "Code",
    "label": "Request JSON",
-   "options": "JSON"
+   "options": "JSON",
+   "read_only": 1
   },
   {
    "fieldname": "response_json",
    "fieldtype": "Code",
    "label": "Response JSON",
-   "options": "JSON"
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_integrity",
+   "fieldtype": "Section Break",
+   "label": "Integrity"
+  },
+  {
+   "fieldname": "integrity_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Integrity Status",
+   "options": "\nVerified\nTampered",
+   "read_only": 1
+  },
+  {
+   "fieldname": "integrity_checked_on",
+   "fieldtype": "Datetime",
+   "label": "Integrity Checked On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_integrity",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "integrity_details",
+   "fieldtype": "Small Text",
+   "label": "Integrity Details",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_hash",
+   "fieldtype": "Data",
+   "label": "Request Hash (SHA-256)",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-02-07 14:35:00.000000",
+ "modified": "2026-11-30 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "CSF MU",
  "name": "MRA Einvoice Log",
@@ -145,5 +200,6 @@
  ],
  "sort_field": "modified",
  "sort_order": "DESC",
- "states": []
+ "states": [],
+ "track_changes": 1
 }
