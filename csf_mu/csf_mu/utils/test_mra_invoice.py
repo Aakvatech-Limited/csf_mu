@@ -3,6 +3,7 @@ import json
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -14,6 +15,7 @@ from csf_mu.csf_mu.utils.mra_integrity import get_request_hash, verify_all_logs,
 from csf_mu.csf_mu.utils.mra_invoice import (
 	_reset_or_create_log,
 	_send_batch_invoice,
+	batch_transmit_job,
 	before_cancel_invoice,
 	create_invoice_log,
 	get_pending_invoices,
@@ -181,6 +183,71 @@ class TestPreviousNoteHash(MRAInvoiceTestCase):
 		self.assertEqual(log.status, "ERRORS")
 		self.assertIn("Return Against", log.error_summary)
 		self.assertEqual(frappe.db.get_value("Sales Invoice", "MRA-HASH-1", "mra_status"), "ERRORS")
+
+
+class TestBatchTransmit(MRAInvoiceTestCase):
+	"""List view batch sends all selected invoices in one MRA request, chained in order."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.db.set_value(
+			"EBS Setting", {"company": self.company}, "public_key_certificate", "/private/files/test-mra.crt"
+		)
+		self.names = [f"MRA-BATCH-{i}" for i in (1, 2, 3)]
+		for name in self.names:
+			self.insert_invoice(name)
+		self.sent_payloads = []
+
+	def build_payload(self, doc):
+		return [{"invoiceIdentifier": doc.name, "invoiceTypeDesc": "STD", "previousNoteHash": "0"}]
+
+	def transmit(self, response):
+		def fake_transmit(payload_json, signed_hash, company=None, settings_detail=None):
+			self.sent_payloads.append(json.loads(payload_json))
+			return {"requestId": "REQ-1", "requestDateTime": "20261201 10:00:00"}, response
+
+		return fake_transmit
+
+	def run_batch(self, response):
+		with (
+			patch("csf_mu.csf_mu.utils.mra_invoice.build_mra_invoice_payload", self.build_payload),
+			patch("csf_mu.csf_mu.utils.mra_invoice.sign_payload", return_value="SIGNED"),
+			patch("csf_mu.csf_mu.utils.mra_invoice.transmit_invoice", self.transmit(response)),
+		):
+			batch_transmit_job(self.names, company=self.company)
+
+	def accepted_response(self):
+		invoices = [
+			{"invoiceIdentifier": name, "status": "SUCCESS", "irn": f"IRN-{name}"} for name in self.names
+		]
+		return {"responseId": "RESP-1", "status": "SUCCESS", "fiscalisedInvoices": invoices}
+
+	def test_all_invoices_go_in_one_request(self):
+		self.run_batch(self.accepted_response())
+		self.assertEqual(len(self.sent_payloads), 1)
+		self.assertEqual([inv["invoiceIdentifier"] for inv in self.sent_payloads[0]], self.names)
+
+	def test_each_invoice_chains_to_the_one_before_it(self):
+		self.run_batch(self.accepted_response())
+		hashes = [inv["previousNoteHash"] for inv in self.sent_payloads[0]]
+		self.assertEqual(hashes, ["0", self.hash_of("MRA-BATCH-1"), self.hash_of("MRA-BATCH-2")])
+		self.assertEqual(self.stored_hash("MRA-BATCH-3"), self.hash_of("MRA-BATCH-2"))
+
+	def test_each_log_stores_the_shared_request_and_its_own_irn(self):
+		self.run_batch(self.accepted_response())
+		for name in self.names:
+			log = frappe.get_doc("MRA Einvoice Log", {"sales_invoice": name})
+			self.assertEqual((log.status, log.request_id, log.mra_uuid), ("SUCCESS", "REQ-1", f"IRN-{name}"))
+			self.assertEqual(frappe.db.get_value("Sales Invoice", name, "mra_status"), "SUCCESS")
+
+	def test_request_level_errors_are_recorded_on_each_log(self):
+		error = {"code": "ERR0500", "description": "TAN mismatch"}
+		invoices = [{"invoiceIdentifier": name, "status": "ERROR"} for name in self.names]
+		self.run_batch({"status": "ERROR", "errorMessages": [error], "fiscalisedInvoices": invoices})
+		for name in self.names:
+			log = frappe.get_doc("MRA Einvoice Log", {"sales_invoice": name})
+			self.assertEqual(log.status, "ERROR")
+			self.assertIn("ERR0500", log.error_summary)
 
 
 class TestMRAEinvoiceLogReadOnly(IntegrationTestCase):
