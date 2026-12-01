@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
 import frappe
+import requests
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 from frappe.utils.password import set_encrypted_password
@@ -197,8 +198,11 @@ class TestBatchTransmit(MRAInvoiceTestCase):
 		for name in self.names:
 			self.insert_invoice(name)
 		self.sent_payloads = []
+		self.broken = set()
 
 	def build_payload(self, doc):
+		if doc.name in self.broken:
+			frappe.throw("Return Against is required for Credit/Debit Notes (CRN/DRN).")
 		return [{"invoiceIdentifier": doc.name, "invoiceTypeDesc": "STD", "previousNoteHash": "0"}]
 
 	def transmit(self, response):
@@ -208,11 +212,11 @@ class TestBatchTransmit(MRAInvoiceTestCase):
 
 		return fake_transmit
 
-	def run_batch(self, response):
+	def run_batch(self, response, transmit=None):
 		with (
 			patch("csf_mu.csf_mu.utils.mra_invoice.build_mra_invoice_payload", self.build_payload),
 			patch("csf_mu.csf_mu.utils.mra_invoice.sign_payload", return_value="SIGNED"),
-			patch("csf_mu.csf_mu.utils.mra_invoice.transmit_invoice", self.transmit(response)),
+			patch("csf_mu.csf_mu.utils.mra_invoice.transmit_invoice", transmit or self.transmit(response)),
 		):
 			batch_transmit_job(self.names, company=self.company)
 
@@ -248,6 +252,24 @@ class TestBatchTransmit(MRAInvoiceTestCase):
 			log = frappe.get_doc("MRA Einvoice Log", {"sales_invoice": name})
 			self.assertEqual(log.status, "ERROR")
 			self.assertIn("ERR0500", log.error_summary)
+
+	def test_invoice_that_fails_to_build_gets_error_and_others_are_sent(self):
+		self.broken.add("MRA-BATCH-2")
+		self.run_batch(self.accepted_response())
+		self.assertEqual(
+			[inv["invoiceIdentifier"] for inv in self.sent_payloads[0]], ["MRA-BATCH-1", "MRA-BATCH-3"]
+		)
+		log = frappe.get_doc("MRA Einvoice Log", {"sales_invoice": "MRA-BATCH-2"})
+		self.assertEqual(log.status, "ERRORS")
+		self.assertIn("Return Against", log.error_summary)
+
+	def test_unreachable_mra_leaves_invoices_pending_for_retry(self):
+		def unreachable(*args, **kwargs):
+			raise requests.ConnectionError("connection refused")
+
+		self.run_batch(None, transmit=unreachable)
+		for name in self.names:
+			self.assertEqual(frappe.db.get_value("Sales Invoice", name, "mra_status"), "PENDING")
 
 
 class TestMRAEinvoiceLogReadOnly(IntegrationTestCase):
