@@ -275,13 +275,25 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
 		return
 
-	payload_json = json.dumps(get_batch_payload(docs))
+	payload_list, docs = get_batch_payload(docs)
+	if not docs:
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
+
+	payload_json = json.dumps(payload_list)
 	logs = {doc.name: _reset_or_create_log(doc, payload_json, allow_existing_log=True) for doc in docs}
 	try:
 		signed_hash = sign_payload(payload_json, settings_detail)
 		request_payload, response = transmit_invoice(
 			payload_json, signed_hash, company=docs[0].company, settings_detail=settings_detail
 		)
+	except requests.RequestException as exc:
+		# Connection or timeout: stay PENDING so send_pending_invoices retries each invoice.
+		for doc in docs:
+			logs[doc.name].error_summary = f"MRA not reachable, will retry: {exc}"
+			logs[doc.name].save(ignore_permissions=True)
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
 	except Exception as exc:
 		for doc in docs:
 			set_batch_log_error(doc, logs[doc.name], str(exc))
@@ -294,11 +306,21 @@ def batch_transmit_job(sales_invoices, company=None, task_id=None):
 
 
 def get_batch_payload(docs):
-	"""Build one payload list; each invoice after the first chains to the previous one of its type."""
+	"""Return the payload list and the invoices in it; an invoice that fails to build gets an error log."""
 	payload_list = []
+	built_docs = []
 	last_doc_by_type = {}
 	for doc in docs:
-		invoice = build_mra_invoice_payload(doc)[0]
+		frappe.db.savepoint("mra_batch_invoice")
+		try:
+			invoice = build_mra_invoice_payload(doc)[0]
+		except Exception as exc:
+			frappe.db.rollback(save_point="mra_batch_invoice")
+			frappe.log_error(
+				title="MRA batch payload failed", reference_doctype="Sales Invoice", reference_name=doc.name
+			)
+			set_batch_log_error(doc, _reset_or_create_log(doc, "[]", allow_existing_log=True), str(exc))
+			continue
 		invoice_type = invoice["invoiceTypeDesc"]
 		previous_doc = last_doc_by_type.get(invoice_type)
 		if previous_doc:
@@ -306,7 +328,8 @@ def get_batch_payload(docs):
 			doc.db_set("mra_previous_note_hash", invoice["previousNoteHash"], update_modified=False)
 		last_doc_by_type[invoice_type] = doc
 		payload_list.append(invoice)
-	return payload_list
+		built_docs.append(doc)
+	return payload_list, built_docs
 
 
 def set_batch_log_error(doc, log, error_summary):
