@@ -149,6 +149,9 @@ def get_token_and_mra_key(company, settings_detail=None):
 		json=auth_request,
 		timeout=DEFAULT_TIMEOUT,
 	)
+	if resp.status_code >= 500:
+		# MRA outage: raise HTTPError so the sender keeps the invoice PENDING and retries.
+		resp.raise_for_status()
 	if resp.status_code >= 400:
 		raise frappe.ValidationError(f"Auth failed ({resp.status_code}): {resp.text}")
 	data = resp.json()
@@ -227,6 +230,9 @@ def transmit_invoice(payload_json, signed_hash, company, settings_detail=None):
 		json=request_payload,
 		timeout=DEFAULT_TIMEOUT,
 	)
+	if resp.status_code >= 500:
+		# MRA outage: raise HTTPError so the sender keeps the invoice PENDING and retries.
+		resp.raise_for_status()
 	if resp.status_code >= 400:
 		raise frappe.ValidationError(f"Transmit failed ({resp.status_code}): {resp.text}")
 	return request_payload, resp.json()
