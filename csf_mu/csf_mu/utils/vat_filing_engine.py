@@ -6,7 +6,35 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 import frappe
+from frappe import _
 from frappe.utils import flt, getdate
+
+
+VAT_FILING_DEFAULT_FIELDS = (
+    "default_recovery_percentage",
+    "vat_reconciliation_tolerance",
+    "auto_allocate_rounding_difference",
+    "block_unexplained_vat_differences",
+)
+
+
+def get_vat_filing_defaults(company):
+    """VAT filing defaults kept in the company's EBS Setting, which only the IT team maintains."""
+    defaults = frappe.db.get_value("EBS Setting", company, VAT_FILING_DEFAULT_FIELDS, as_dict=True)
+    if not defaults or defaults.default_recovery_percentage is None:
+        frappe.throw(
+            _("VAT filing defaults are not set for {0}. Ask the IT team to fill them in EBS Setting.").format(
+                company
+            )
+        )
+    return defaults
+
+
+@frappe.whitelist(methods=["GET"])
+def get_company_vat_filing_defaults(company: str):
+    # Accounts users may not read EBS Setting (it holds MRA credentials), so only these fields are returned.
+    frappe.has_permission("VAT Return Filing", "create", throw=True)
+    return get_vat_filing_defaults(company)
 
 
 SALES_BOXES = ("1.1", "1.2", "1.3", "1.4", "3")
@@ -331,14 +359,7 @@ def pull(doc):
     tolerance = doc.get("vat_reconciliation_tolerance")
     auto_allocate = doc.get("auto_allocate_rounding_difference")
     if tolerance is None or auto_allocate is None:
-        settings = frappe.db.get_value(
-            "CSF MU Company Settings",
-            doc.company,
-            ["vat_reconciliation_tolerance", "auto_allocate_rounding_difference"],
-            as_dict=True,
-        )
-        if not settings:
-            frappe.throw(f"Create CSF MU Company Settings for {doc.company} before pulling VAT.")
+        settings = get_vat_filing_defaults(doc.company)
         if tolerance is None:
             tolerance = settings.vat_reconciliation_tolerance
             doc.vat_reconciliation_tolerance = tolerance

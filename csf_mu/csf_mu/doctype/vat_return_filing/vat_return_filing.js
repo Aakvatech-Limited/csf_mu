@@ -1,21 +1,12 @@
 frappe.ui.form.on("VAT Return Filing", {
     company(frm) {
         if (!frm.is_new() || !frm.doc.company) return;
-        frappe.db.get_value(
-            "CSF MU Company Settings",
-            frm.doc.company,
-            [
-                "default_recovery_percentage",
-                "vat_reconciliation_tolerance",
-                "auto_allocate_rounding_difference",
-                "block_unexplained_vat_differences",
-            ]
-        ).then(r => {
+        frappe.call({
+            method: "csf_mu.csf_mu.utils.vat_filing_engine.get_company_vat_filing_defaults",
+            type: "GET",
+            args: { company: frm.doc.company },
+        }).then(r => {
             const s = r.message;
-            if (!s || s.default_recovery_percentage == null) {
-                frappe.msgprint(__("Please configure CSF MU Company Settings for {0}.", [frm.doc.company]));
-                return;
-            }
             frm.set_value({
                 recovery_percentage: s.default_recovery_percentage,
                 configured_recovery_percentage: s.default_recovery_percentage,
