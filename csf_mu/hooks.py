@@ -163,6 +163,11 @@ after_migrate = "csf_mu.patches.custom_fields.create_csf_mu_custom_fields.execut
 # Scheduled Tasks
 # ---------------
 
+scheduler_events = {
+	"hourly": ["csf_mu.csf_mu.utils.mra_invoice.send_pending_invoices"],
+	"daily": ["csf_mu.csf_mu.utils.mra_integrity.verify_all_logs"],
+}
+
 # scheduler_events = {
 # 	"all": [
 # 		"csf_mu.tasks.all"

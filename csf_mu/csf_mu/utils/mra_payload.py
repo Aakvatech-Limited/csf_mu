@@ -69,6 +69,7 @@ def _reserve_invoice_counter(company):
 
 
 def _get_invoice_counter(doc):
+	"""Counter is reserved at the first send and kept on every resend."""
 	counter = doc.get("mra_invoice_counter")
 	if counter:
 		return str(counter)
@@ -116,33 +117,43 @@ def _compute_previous_note_hash(previous_doc, invoice_type_desc):
 	return hashlib.sha256(raw.encode()).hexdigest().upper()
 
 
-def _get_previous_note_hash(doc, invoice_type_desc):
-	prev_hash = doc.get("mra_previous_note_hash")
-	if prev_hash:
-		return prev_hash
+def get_previous_note_hash(doc, invoice_type_desc):
+	"""Hash of the invoice of this type that MRA accepted most recently; stored as sent."""
+	# Lock the EBS Setting row so concurrent sends cannot chain to the same invoice.
+	get_company_mra_settings(doc.company, for_update=True)
 
-	previous_doc_name = frappe.db.get_value(
-		"Sales Invoice",
-		{
-			"docstatus": 1,
-			"company": doc.company,
-			"mra_invoice_type_desc": invoice_type_desc,
-			"mra_status": "SUCCESS",
-			"name": ("!=", doc.name),
-		},
-		"name",
-		order_by="posting_date desc, posting_time desc, creation desc",
-	)
+	invoice = frappe.qb.DocType("Sales Invoice")
+	log = frappe.qb.DocType("MRA Einvoice Log")
+	previous = (
+		frappe.qb.from_(log)
+		.join(invoice)
+		.on(invoice.name == log.sales_invoice)
+		.select(invoice.name)
+		.where(
+			(log.status == "SUCCESS")
+			& (invoice.docstatus == 1)
+			& (invoice.company == doc.company)
+			& (invoice.mra_invoice_type_desc == invoice_type_desc)
+			& (invoice.name != doc.name)
+		)
+		.orderby(log.modified, order=frappe.qb.desc)
+		.limit(1)
+	).run(pluck=True)
 
-	if not previous_doc_name:
-		return "0"
+	prev_hash = "0"
+	if previous:
+		previous_doc = frappe.get_doc("Sales Invoice", previous[0])
+		prev_hash = _compute_previous_note_hash(previous_doc, invoice_type_desc)
 
-	previous_doc = frappe.get_doc("Sales Invoice", previous_doc_name)
-	return _compute_previous_note_hash(previous_doc, invoice_type_desc)
+	doc.db_set("mra_previous_note_hash", prev_hash, update_modified=False)
+	return prev_hash
 
 
-def build_mra_invoice_payload(doc):
-	"""Build raw MRA invoice JSON (list with one invoice)."""
+def build_mra_invoice_payload(doc, rebuild=False):
+	"""Build raw MRA invoice JSON (list with one invoice).
+
+	rebuild=True rebuilds a sent invoice from its stored counter and hash without writing anything.
+	"""
 	if isinstance(doc, str):
 		doc = frappe.get_doc("Sales Invoice", doc)
 
@@ -154,11 +165,11 @@ def build_mra_invoice_payload(doc):
 
 	invoice_type_desc = _resolve_invoice_type(doc)
 	_validate_credit_debit(doc, invoice_type_desc)
-	if not doc.get("mra_invoice_type_desc"):
+	if not rebuild and not doc.get("mra_invoice_type_desc"):
 		doc.db_set("mra_invoice_type_desc", invoice_type_desc, update_modified=False)
 	invoice_ref_identifier = doc.get("return_against") if invoice_type_desc in ("CRN", "DRN") else ""
 	reason_stated = doc.get("mra_reason_stated") if invoice_type_desc in ("CRN", "DRN") else ""
-	invoice_counter = _get_invoice_counter(doc)
+	invoice_counter = str(doc.mra_invoice_counter) if rebuild else _get_invoice_counter(doc)
 
 	items = []
 	total_vat_amount = 0
@@ -189,9 +200,7 @@ def build_mra_invoice_payload(doc):
 		}
 
 		if doc.currency and doc.currency != "MUR":
-			item["amtWoVatMur"] = str(
-				_normalize_amount(row.base_net_amount, invoice_type_desc)
-			)
+			item["amtWoVatMur"] = str(_normalize_amount(row.base_net_amount, invoice_type_desc))
 
 		items.append(item)
 		total_vat_amount += vat_amt
@@ -209,7 +218,9 @@ def build_mra_invoice_payload(doc):
 		"invoiceIdentifier": doc.name,
 		"invoiceCounter": invoice_counter,
 		"invoiceRefIdentifier": invoice_ref_identifier,
-		"previousNoteHash": _get_previous_note_hash(doc, invoice_type_desc),
+		"previousNoteHash": doc.mra_previous_note_hash
+		if rebuild
+		else get_previous_note_hash(doc, invoice_type_desc),
 		"reasonStated": reason_stated,
 		"dateTimeInvoiceIssued": _format_mra_datetime(f"{doc.posting_date} {posting_time}"),
 		"totalVatAmount": str(round(total_vat_amount, 2)),
@@ -224,9 +235,7 @@ def build_mra_invoice_payload(doc):
 	}
 
 	if doc.currency and doc.currency != "MUR":
-		payload["totalAmtWoVatMur"] = str(
-			_normalize_amount(doc.base_net_total, invoice_type_desc)
-		)
+		payload["totalAmtWoVatMur"] = str(_normalize_amount(doc.base_net_total, invoice_type_desc))
 
 	buyer = _get_buyer_details(doc.customer)
 	if buyer:
