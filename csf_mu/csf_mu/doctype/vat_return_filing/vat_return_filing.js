@@ -3,6 +3,7 @@ frappe.ui.form.on("VAT Return Filing", {
         if (!frm.is_new() || !frm.doc.company) return;
         frappe.call({
             method: "csf_mu.csf_mu.utils.vat_filing_engine.get_company_vat_filing_defaults",
+            type: "GET",
             args: { company: frm.doc.company },
         }).then(r => {
             const s = r.message;
