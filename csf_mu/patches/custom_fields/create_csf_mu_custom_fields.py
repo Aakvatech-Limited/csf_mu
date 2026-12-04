@@ -229,9 +229,17 @@ def execute():
 				"read_only": 1,
 			},
 			{
+				"fieldname": "mra_issued_on",
+				"fieldtype": "Datetime",
+				"insert_after": "mra_invoice_counter",
+				"label": "Issued On (MRA)",
+				"no_copy": 1,
+				"read_only": 1,
+			},
+			{
 				"fieldname": "mra_uuid",
 				"fieldtype": "Data",
-				"insert_after": "mra_invoice_counter",
+				"insert_after": "mra_issued_on",
 				"label": "IRN",
 				"no_copy": 1,
 				"read_only": 1,
