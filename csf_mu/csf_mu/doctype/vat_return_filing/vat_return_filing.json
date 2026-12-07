@@ -189,7 +189,7 @@
    "fieldtype": "Float",
    "label": "Input VAT recovery (%)",
    "reqd": 1,
-   "description": "Defaults from CSF MU Company Settings. Overrides require a reason."
+   "description": "Defaults from EBS Setting. Overrides require a reason."
   },
   {
    "fieldname": "filing_status",

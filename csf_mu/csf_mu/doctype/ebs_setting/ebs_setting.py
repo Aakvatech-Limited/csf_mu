@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint
+from frappe.utils import cint, flt
 
 KEY_FILE_FIELDS = ("public_key_certificate", "private_key_file")
 
@@ -10,6 +10,13 @@ class EBSSetting(Document):
 	def validate(self):
 		self.validate_invoice_counter()
 		self.validate_key_files_are_private()
+		self.validate_vat_filing_defaults()
+
+	def validate_vat_filing_defaults(self):
+		if not 0 <= flt(self.default_recovery_percentage) <= 100:
+			frappe.throw(_("Default recovery percentage must be between 0 and 100"))
+		if flt(self.vat_reconciliation_tolerance) < 0:
+			frappe.throw(_("VAT reconciliation tolerance cannot be negative"))
 
 	def validate_key_files_are_private(self):
 		for fieldname in KEY_FILE_FIELDS:
