@@ -13,46 +13,51 @@ dependencies = [
     # ERPNext and Frappe are bench-managed applications, not PyPI dependencies.
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pre-commit",
+]
+
 [build-system]
 requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
 
 # These dependencies are only installed when developer mode is enabled
+[tool.bench.dev-dependencies]
+# package_name = "~=1.1.0"
+
 [tool.bench.frappe-dependencies]
 frappe = ">=16.0.0,<17.0.0"
 erpnext = ">=16.0.0,<17.0.0"
 
-[tool.bench.dev-dependencies]
-# package_name = "~=1.1.0"
-
 [tool.ruff]
 line-length = 110
-target-version = "py313"
+target-version = "py310"
 
 [tool.ruff.lint]
-select = [
-    "F",
-    "E",
-    "W",
-    "I",
-    "UP",
-    "B",
-    "RUF",
-]
+select = ["F", "E", "W", "I", "UP", "B", "RUF"]
 ignore = [
-    "B017", # assertRaises(Exception) - should be more specific
-    "B018", # useless expression, not assigned to anything
-    "B023", # function doesn't bind loop variable - will have last iteration's value
-    "B904", # raise inside except without from
-    "E101", # indentation contains mixed spaces and tabs
-    "E402", # module level import not at top of file
-    "E501", # line too long
-    "E741", # ambiguous variable name
-    "F401", # "unused" imports
-    "F403", # can't detect undefined names from * import
-    "F405", # can't detect undefined names from * import
-    "F722", # syntax error in forward type annotation
-    "W191", # indentation contains tabs
+    "E402",
+    "B017",
+    "B018",
+    "B023",
+    "B904",
+    "E101",
+    "E501",
+    "E741",
+    "F401",
+    "F403",
+    "F405",
+    "F722",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+    "RUF012",
+    "RUF013",
+    "RUF015",
+    "UP030",
+    "UP031",
+    "W191",
 ]
 typing-modules = ["frappe.types.DF"]
 
@@ -60,3 +65,6 @@ typing-modules = ["frappe.types.DF"]
 quote-style = "double"
 indent-style = "tab"
 docstring-code-format = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["csf_mu"]

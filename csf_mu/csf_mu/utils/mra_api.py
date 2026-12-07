@@ -109,9 +109,7 @@ def get_token_and_mra_key(company, settings_detail=None):
 
 	now = now_datetime()
 	cached_token = settings_detail.token
-	cached_key_b64 = settings_detail.get_password(
-		"mra_encryption_key", raise_exception=False
-	)
+	cached_key_b64 = settings_detail.get_password("mra_encryption_key", raise_exception=False)
 	expiry_dt = _parse_mra_datetime(settings_detail.token_expiry)
 	if cached_token and cached_key_b64 and expiry_dt:
 		if expiry_dt - TOKEN_REFRESH_BUFFER > now:
@@ -155,9 +153,7 @@ def get_token_and_mra_key(company, settings_detail=None):
 		# MRA outage: raise HTTPError so the sender keeps the invoice PENDING and retries.
 		resp.raise_for_status()
 	if resp.status_code >= 400:
-		raise frappe.ValidationError(
-			f"Auth failed ({resp.status_code}): {resp.text}"
-		)
+		raise frappe.ValidationError(f"Auth failed ({resp.status_code}): {resp.text}")
 	data = resp.json()
 
 	if data.get("status") != "SUCCESS":
@@ -168,9 +164,7 @@ def get_token_and_mra_key(company, settings_detail=None):
 	if expiry_dt:
 		settings_detail.db_set("token_expiry", expiry_dt, update_modified=False)
 	else:
-		settings_detail.db_set(
-			"token_expiry", data.get("expiryDate"), update_modified=False
-		)
+		settings_detail.db_set("token_expiry", data.get("expiryDate"), update_modified=False)
 
 	encrypted_key_b64 = data.get("key") or ""
 	if not encrypted_key_b64:
@@ -240,7 +234,5 @@ def transmit_invoice(payload_json, signed_hash, company, settings_detail=None):
 		# MRA outage: raise HTTPError so the sender keeps the invoice PENDING and retries.
 		resp.raise_for_status()
 	if resp.status_code >= 400:
-		raise frappe.ValidationError(
-			f"Transmit failed ({resp.status_code}): {resp.text}"
-		)
+		raise frappe.ValidationError(f"Transmit failed ({resp.status_code}): {resp.text}")
 	return request_payload, resp.json()

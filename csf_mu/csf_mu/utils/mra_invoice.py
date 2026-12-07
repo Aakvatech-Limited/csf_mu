@@ -5,12 +5,12 @@ import frappe
 import requests
 from frappe import _
 from frappe.query_builder.functions import Coalesce
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 from csf_mu.csf_mu.doctype.ebs_setting.ebs_setting import get_company_mra_settings
 from csf_mu.csf_mu.utils.mra_api import sign_payload, transmit_invoice
 from csf_mu.csf_mu.utils.mra_integrity import get_request_hash
-from csf_mu.csf_mu.utils.mra_payload import build_mra_invoice_payload
+from csf_mu.csf_mu.utils.mra_payload import _compute_previous_note_hash, build_mra_invoice_payload
 
 
 def _reset_or_create_log(doc, payload_json, allow_existing_log=True):
@@ -120,6 +120,10 @@ def _send_invoice_to_mra(doc, allow_existing_log=False):
 
 
 def create_invoice_log(doc, method=None):
+	# MRA requirement 10: the issue date is the server submit time, which users cannot change.
+	# Recorded even while EBS Setting is disabled, so invoices sent later keep their real time.
+	if frappe.db.exists("EBS Setting", doc.company):
+		doc.db_set("mra_issued_on", now_datetime(), update_modified=False)
 	settings_detail = get_company_mra_settings(doc.company, throw=False)
 	if not settings_detail:
 		return
@@ -258,27 +262,117 @@ def batch_transmit_invoices(sales_invoices):
 
 
 def batch_transmit_job(sales_invoices, company=None, task_id=None):
-	"""Send one invoice per request so each one chains to the invoice MRA accepted just before it."""
+	"""Send all selected invoices in one MRA request; each invoice chains to the one before it."""
 	title = "MRA Batch Transmit"
 	frappe.publish_progress(0, title=title, description="Preparing invoices...", task_id=task_id)
 
-	names = [
-		name
-		for name in sales_invoices
-		if not company or frappe.db.get_value("Sales Invoice", name, "company") == company
-	]
-	for idx, name in enumerate(names, start=1):
-		send_queued_invoice(name)
-		# Keep each MRA result even if a later invoice fails.
-		frappe.db.commit()  # nosemgrep
-		frappe.publish_progress(
-			int(idx / len(names) * 100),
-			title=title,
-			description=f"Processed {idx}/{len(names)}",
-			task_id=task_id,
-		)
+	docs = [frappe.get_doc("Sales Invoice", name) for name in sales_invoices]
+	docs = [doc for doc in docs if not company or doc.company == company]
+	if not docs:
+		frappe.publish_progress(100, title=title, description="No invoices to process.", task_id=task_id)
+		return
 
+	settings_detail = get_company_mra_settings(docs[0].company, throw=False)
+	if not settings_detail or not settings_detail.public_key_certificate:
+		for doc in docs:
+			_send_invoice_to_mra(doc, allow_existing_log=True)
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
+
+	payload_list, docs = get_batch_payload(docs)
+	if not docs:
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
+
+	payload_json = json.dumps(payload_list)
+	logs = {doc.name: _reset_or_create_log(doc, payload_json, allow_existing_log=True) for doc in docs}
+	try:
+		signed_hash = sign_payload(payload_json, settings_detail)
+		request_payload, response = transmit_invoice(
+			payload_json, signed_hash, company=docs[0].company, settings_detail=settings_detail
+		)
+	except requests.RequestException as exc:
+		# Connection or timeout: stay PENDING so send_pending_invoices retries each invoice.
+		for doc in docs:
+			logs[doc.name].error_summary = f"MRA not reachable, will retry: {exc}"
+			logs[doc.name].save(ignore_permissions=True)
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
+	except Exception as exc:
+		for doc in docs:
+			set_batch_log_error(doc, logs[doc.name], str(exc))
+		frappe.publish_progress(100, title=title, description="Failed.", task_id=task_id)
+		return
+
+	for doc in docs:
+		save_batch_response(doc, logs[doc.name], request_payload, response)
 	frappe.publish_progress(100, title=title, description="Completed.", task_id=task_id)
+
+
+def get_batch_payload(docs):
+	"""Return the payload list and the invoices in it; an invoice that fails to build gets an error log."""
+	payload_list = []
+	built_docs = []
+	last_doc_by_type = {}
+	for doc in docs:
+		frappe.db.savepoint("mra_batch_invoice")
+		try:
+			invoice = build_mra_invoice_payload(doc)[0]
+		except Exception as exc:
+			frappe.db.rollback(save_point="mra_batch_invoice")
+			frappe.log_error(
+				title="MRA batch payload failed", reference_doctype="Sales Invoice", reference_name=doc.name
+			)
+			set_batch_log_error(doc, _reset_or_create_log(doc, "[]", allow_existing_log=True), str(exc))
+			continue
+		invoice_type = invoice["invoiceTypeDesc"]
+		previous_doc = last_doc_by_type.get(invoice_type)
+		if previous_doc:
+			invoice["previousNoteHash"] = _compute_previous_note_hash(previous_doc, invoice_type)
+			doc.db_set("mra_previous_note_hash", invoice["previousNoteHash"], update_modified=False)
+		last_doc_by_type[invoice_type] = doc
+		payload_list.append(invoice)
+		built_docs.append(doc)
+	return payload_list, built_docs
+
+
+def set_batch_log_error(doc, log, error_summary):
+	log.status = "ERRORS"
+	log.error_summary = error_summary
+	log.save(ignore_permissions=True)
+	doc.db_set("mra_status", "ERRORS", update_modified=False)
+
+
+def save_batch_response(doc, log, request_payload, response):
+	log.request_id = request_payload.get("requestId")
+	log.request_datetime = request_payload.get("requestDateTime")
+	log.response_id = response.get("responseId")
+	log.response_datetime = response.get("responseDateTime")
+	log.response_json = json.dumps(response)
+
+	invoice_response = next(
+		(inv for inv in response.get("fiscalisedInvoices") or [] if inv.get("invoiceIdentifier") == doc.name),
+		None,
+	)
+	if not invoice_response:
+		set_batch_log_error(doc, log, "No response for invoice in batch transmit.")
+		return
+
+	log.status = invoice_response.get("status") or response.get("status") or "ERROR"
+	irn = invoice_response.get("irn") or invoice_response.get("uuid")
+	qr_code = invoice_response.get("qrCode")
+	errors = invoice_response.get("errorMessages") or []
+	log.mra_uuid = irn or ""
+	log.mra_qr_code = qr_code or ""
+	if irn:
+		doc.db_set("mra_uuid", irn, update_modified=False)
+	if qr_code:
+		doc.db_set("mra_qr_code", qr_code, update_modified=False)
+	if not errors and log.status.upper() in ("ERROR", "ERRORS", "HAS_ERRORS"):
+		errors = response.get("errorMessages") or []
+	log.error_summary = json.dumps(errors) if errors else ""
+	log.save(ignore_permissions=True)
+	doc.db_set("mra_status", log.status, update_modified=False)
 
 
 def _send_batch_invoice(doc):
