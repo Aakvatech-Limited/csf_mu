@@ -1,8 +1,8 @@
+import erpnext
 import frappe
 from frappe import _
+from frappe.query_builder.functions import Coalesce, Sum
 from frappe.utils import flt
-
-import erpnext
 
 
 def execute(filters=None):
@@ -82,38 +82,40 @@ def get_columns():
 
 
 def get_data(filters, currency):
-	paye_components = get_paye_components()
-	paye_components_sql = ", ".join(frappe.db.escape(component) for component in paye_components)
+	slip = frappe.qb.DocType("Salary Slip")
+	detail = frappe.qb.DocType("Salary Detail")
 
-	conditions = ["ss.docstatus = 1", "ss.company = %(company)s", "ss.start_date >= %(from_date)s", "ss.end_date <= %(to_date)s"]
+	query = (
+		frappe.qb.from_(slip)
+		.left_join(detail)
+		.on(
+			(detail.parent == slip.name)
+			& (detail.parenttype == "Salary Slip")
+			& (detail.parentfield == "deductions")
+			& detail.salary_component.isin(get_paye_components())
+		)
+		.select(
+			slip.employee.as_("employee_id"),
+			slip.employee_name,
+			slip.department,
+			slip.designation,
+			Sum(slip.gross_pay).as_("total_gross_pay"),
+			Sum(Coalesce(detail.amount, 0)).as_("total_paye"),
+		)
+		.where(
+			(slip.docstatus == 1)
+			& (slip.company == filters.get("company"))
+			& (slip.start_date >= filters.get("from_date"))
+			& (slip.end_date <= filters.get("to_date"))
+		)
+		.groupby(slip.employee, slip.employee_name, slip.department, slip.designation)
+		.orderby(slip.employee)
+	)
+	for field in ("employee", "department", "designation"):
+		if filters.get(field):
+			query = query.where(slip[field] == filters.get(field))
 
-	if filters.get("employee"):
-		conditions.append("ss.employee = %(employee)s")
-	if filters.get("department"):
-		conditions.append("ss.department = %(department)s")
-	if filters.get("designation"):
-		conditions.append("ss.designation = %(designation)s")
-
-	query = f"""
-		SELECT
-			ss.employee AS employee_id,
-			ss.employee_name,
-			ss.department,
-			ss.designation,
-			SUM(ss.gross_pay) AS total_gross_pay,
-			SUM(COALESCE(sd.amount, 0)) AS total_paye
-		FROM `tabSalary Slip` ss
-		LEFT JOIN `tabSalary Detail` sd
-			ON sd.parent = ss.name
-			AND sd.parenttype = 'Salary Slip'
-			AND sd.parentfield = 'deductions'
-			AND sd.salary_component IN ({paye_components_sql})
-		WHERE {' AND '.join(conditions)}
-		GROUP BY ss.employee, ss.employee_name, ss.department, ss.designation
-		ORDER BY ss.employee
-	"""
-
-	rows = frappe.db.sql(query, filters, as_dict=True)
+	rows = query.run(as_dict=True)
 
 	for index, row in enumerate(rows, start=1):
 		row.sn = index

@@ -1,8 +1,9 @@
+import erpnext
 import frappe
 from frappe import _
+from frappe.query_builder.custom import ConstantColumn
+from frappe.query_builder.functions import Coalesce, Sum
 from frappe.utils import flt
-
-import erpnext
 
 
 def execute(filters=None):
@@ -82,35 +83,39 @@ def get_columns():
 
 
 def get_data(filters, currency):
+	slip = frappe.qb.DocType("Salary Slip")
+	employee = frappe.qb.DocType("Employee")
 	rate_field = get_employee_edf_rate_field()
-	rate_expr = f"COALESCE(e.`{rate_field}`, 0)" if rate_field else "0"
-	rate_group_by = f", e.`{rate_field}`" if rate_field else ""
+	rate = Coalesce(employee[rate_field], 0) if rate_field else ConstantColumn(0)
 
-	conditions = ["ss.docstatus = 1", "ss.company = %(company)s", "ss.start_date >= %(from_date)s", "ss.end_date <= %(to_date)s"]
+	query = (
+		frappe.qb.from_(slip)
+		.left_join(employee)
+		.on(employee.name == slip.employee)
+		.select(
+			slip.employee.as_("employee_id"),
+			slip.employee_name,
+			slip.department,
+			slip.designation,
+			Sum(slip.gross_pay).as_("total_emoluments"),
+			rate.as_("edf_rate"),
+		)
+		.where(
+			(slip.docstatus == 1)
+			& (slip.company == filters.get("company"))
+			& (slip.start_date >= filters.get("from_date"))
+			& (slip.end_date <= filters.get("to_date"))
+		)
+		.groupby(slip.employee, slip.employee_name, slip.department, slip.designation)
+		.orderby(slip.employee)
+	)
+	if rate_field:
+		query = query.groupby(employee[rate_field])
+	for field in ("employee", "department", "designation"):
+		if filters.get(field):
+			query = query.where(slip[field] == filters.get(field))
 
-	if filters.get("employee"):
-		conditions.append("ss.employee = %(employee)s")
-	if filters.get("department"):
-		conditions.append("ss.department = %(department)s")
-	if filters.get("designation"):
-		conditions.append("ss.designation = %(designation)s")
-
-	query = f"""
-		SELECT
-			ss.employee AS employee_id,
-			ss.employee_name,
-			ss.department,
-			ss.designation,
-			SUM(ss.gross_pay) AS total_emoluments,
-			{rate_expr} AS edf_rate
-		FROM `tabSalary Slip` ss
-		LEFT JOIN `tabEmployee` e ON e.name = ss.employee
-		WHERE {' AND '.join(conditions)}
-		GROUP BY ss.employee, ss.employee_name, ss.department, ss.designation{rate_group_by}
-		ORDER BY ss.employee
-	"""
-
-	rows = frappe.db.sql(query, filters, as_dict=True)
+	rows = query.run(as_dict=True)
 
 	for row in rows:
 		row.total_emoluments = flt(row.total_emoluments)

@@ -12,12 +12,12 @@ required_apps = ["erpnext"]
 
 # Each item in the list will be shown as an app in the apps page
 add_to_apps_screen = [
-    {
-        "name": "csf_mu",
-        "logo": "/assets/csf_mu/images/csf-mu-app-icon.svg",
-        "title": "CSF MU",
-        "route": "/app/mra-integration",
-    }
+	{
+		"name": "csf_mu",
+		"logo": "/assets/csf_mu/images/csf-mu-app-icon.svg",
+		"title": "CSF MU",
+		"route": "/app/mra-integration",
+	}
 ]
 
 # Includes in <head>
@@ -163,6 +163,11 @@ after_migrate = "csf_mu.patches.custom_fields.create_csf_mu_custom_fields.execut
 
 # Scheduled Tasks
 # ---------------
+
+scheduler_events = {
+	"hourly": ["csf_mu.csf_mu.utils.mra_invoice.send_pending_invoices"],
+	"daily": ["csf_mu.csf_mu.utils.mra_integrity.verify_all_logs"],
+}
 
 # scheduler_events = {
 # 	"all": [
