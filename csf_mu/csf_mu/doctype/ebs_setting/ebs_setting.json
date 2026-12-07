@@ -31,7 +31,13 @@
   "max_invoices_per_request",
   "column_break_ygzu",
   "enable_prf_trn",
-  "auto_send_to_mra_on_submit"
+  "auto_send_to_mra_on_submit",
+  "vat_filing_defaults_section",
+  "default_recovery_percentage",
+  "vat_reconciliation_tolerance",
+  "column_break_vat_filing",
+  "auto_allocate_rounding_difference",
+  "block_unexplained_vat_differences"
  ],
  "fields": [
   {
@@ -194,13 +200,51 @@
   {
    "fieldname": "column_break_ygzu",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "vat_filing_defaults_section",
+   "fieldtype": "Section Break",
+   "label": "VAT Filing Defaults"
+  },
+  {
+   "fieldname": "default_recovery_percentage",
+   "fieldtype": "Percent",
+   "label": "Default Recoverable Input VAT (%)",
+   "default": "100",
+   "reqd": 1,
+   "description": "Applied only to purchase invoice rows marked Shared."
+  },
+  {
+   "fieldname": "vat_reconciliation_tolerance",
+   "fieldtype": "Currency",
+   "label": "VAT Reconciliation Tolerance",
+   "default": "0.5",
+   "reqd": 1,
+   "non_negative": 1,
+   "description": "Maximum permitted absolute base-currency rounding difference per tax row."
+  },
+  {
+   "fieldname": "column_break_vat_filing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "auto_allocate_rounding_difference",
+   "fieldtype": "Check",
+   "label": "Auto-Allocate Rounding Difference",
+   "default": "1"
+  },
+  {
+   "fieldname": "block_unexplained_vat_differences",
+   "fieldtype": "Check",
+   "label": "Block Unexplained VAT Differences",
+   "default": "1"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-29 17:45:51.564281",
+ "modified": "2026-11-30 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "CSF MU",
  "name": "EBS Setting",

@@ -118,15 +118,6 @@
   {
    "doctype": "Sidebar Item",
    "type": "Link",
-   "label": "CSF MU Company Settings",
-   "link_type": "DocType",
-   "link_to": "CSF MU Company Settings",
-   "is_default_module": 0,
-   "child": 1
-  },
-  {
-   "doctype": "Sidebar Item",
-   "type": "Link",
    "label": "CSF MU Settings",
    "link_type": "DocType",
    "link_to": "CSF MU Settings",
