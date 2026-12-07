@@ -112,7 +112,8 @@
    "type": "Section Break",
    "label": "Settings",
    "collapsible": 1,
-   "keep_closed": 1
+   "keep_closed": 1,
+   "indent": 1
   },
   {
    "doctype": "Sidebar Item",
@@ -120,7 +121,18 @@
    "label": "CSF MU Settings",
    "link_type": "DocType",
    "link_to": "CSF MU Settings",
+   "is_default_module": 0,
+   "child": 1
+  },
+  {
+   "doctype": "Sidebar Item",
+   "type": "Link",
+   "label": "EBS Setting",
+   "link_type": "DocType",
+   "link_to": "EBS Setting",
+   "child": 1,
    "is_default_module": 0
   }
- ]
+ ],
+ "modified": "2026-11-30 22:00:00.000000"
 }
